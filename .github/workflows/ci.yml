@@ -43,10 +43,10 @@ jobs:
         run: python -m pip check
 
       - name: Periksa kualitas kode
-        run: ruff check src tests
+        run: ruff check src tests scripts
 
       - name: Periksa format kode
-        run: ruff format --check src tests
+        run: ruff format --check src tests scripts
 
       - name: Jalankan pengujian
         run: python -m pytest -v

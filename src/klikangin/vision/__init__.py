@@ -1,0 +1,1 @@
+"""Modul computer vision KlikAngin."""
