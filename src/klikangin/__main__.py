@@ -1,5 +1,6 @@
 """Application entry point."""
 
+
 def main() -> int:
     """Start the KlikAngin application."""
     print("KlikAngin — AI Motion Controller")
