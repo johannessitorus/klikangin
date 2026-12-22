@@ -13,7 +13,12 @@ authors = [
     { name = "Johannes Christian Pratama Sitorus" }
 ]
 
-dependencies = []
+dependencies = [
+    "mediapipe==1.5.0",
+    "opencv-contrib-python==5.1.0.95",
+    "numpy==2.5.5",
+    "PySide6==6.12.1",
+]
 
 [project.scripts]
 klikangin = "klikangin.__main__:main"
