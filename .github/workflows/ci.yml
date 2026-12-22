@@ -1,0 +1,55 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verification:
+    name: Verifikasi Python di Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Ambil source code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Persiapan Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          architecture: "x64"
+          cache: pip
+          cache-dependency-path: requirements-dev-lock.txt
+
+      - name: Instal dependensi
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" -c requirements-dev-lock.txt
+
+      - name: Periksa dependensi
+        run: python -m pip check
+
+      - name: Periksa kualitas kode
+        run: ruff check src tests
+
+      - name: Periksa format kode
+        run: ruff format --check src tests
+
+      - name: Jalankan pengujian
+        run: python -m pytest -v
+
+      - name: Verifikasi entry point
+        run: python -m klikangin
