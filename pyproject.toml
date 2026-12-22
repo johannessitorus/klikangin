@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "klikangin"
+version = "0.1.0"
+description = "AI-powered hand gesture controller for Windows 11."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+
+authors = [
+    { name = "Johannes Christian Pratama Sitorus" }
+]
+
+dependencies = []
+
+[project.scripts]
+klikangin = "klikangin.__main__:main"
+
+[project.urls]
+Repository = "https://github.com/johannessitorus/klikangin"
+Issues = "https://github.com/johannessitorus/klikangin/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
