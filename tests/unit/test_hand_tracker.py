@@ -174,3 +174,86 @@ def test_context_releases_model_on_error(tracker_setup):
             raise RuntimeError("Simulasi kesalahan")
 
     landmarker.close.assert_called_once()
+
+
+def test_tracker_supports_two_hands(tracker_setup):
+    tracker, _, factory = tracker_setup
+    tracker.max_hands = 2
+
+    with tracker:
+        options = factory.call_args.args[0]
+
+    assert options.num_hands == 2
+
+
+def test_track_returns_two_hands(tracker_setup):
+    tracker, landmarker, _ = tracker_setup
+    tracker.max_hands = 2
+
+    landmarker.detect_for_video.return_value = SimpleNamespace(
+        hand_landmarks=[
+            make_landmarks(),
+            make_landmarks(),
+        ],
+        handedness=[
+            [
+                SimpleNamespace(
+                    category_name="Left",
+                    score=0.96,
+                )
+            ],
+            [
+                SimpleNamespace(
+                    category_name="Right",
+                    score=0.98,
+                )
+            ],
+        ],
+    )
+
+    with tracker:
+        result = tracker.track(make_frame())
+
+    assert len(result.hands) == 2
+
+    assert len(result.hands[0].landmarks) == 21
+    assert len(result.hands[1].landmarks) == 21
+
+    assert result.hands[0].handedness == "Left"
+    assert result.hands[1].handedness == "Right"
+
+    assert result.hands[0].handedness_score == pytest.approx(0.96)
+    assert result.hands[1].handedness_score == pytest.approx(0.98)
+
+
+def test_invalid_hand_does_not_remove_valid_hand(tracker_setup):
+    tracker, landmarker, _ = tracker_setup
+    tracker.max_hands = 2
+
+    landmarker.detect_for_video.return_value = SimpleNamespace(
+        hand_landmarks=[
+            make_landmarks(20),
+            make_landmarks(21),
+        ],
+        handedness=[
+            [
+                SimpleNamespace(
+                    category_name="Left",
+                    score=0.95,
+                )
+            ],
+            [
+                SimpleNamespace(
+                    category_name="Right",
+                    score=0.98,
+                )
+            ],
+        ],
+    )
+
+    with tracker:
+        result = tracker.track(make_frame())
+
+    assert len(result.hands) == 1
+    assert len(result.hands[0].landmarks) == 21
+    assert result.hands[0].handedness == "Right"

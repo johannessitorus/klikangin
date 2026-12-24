@@ -36,7 +36,7 @@ class TrackingResult:
 
 
 class HandTracker:
-    def __init__(self, model_path: Path, max_hands: int = 1):
+    def __init__(self, model_path: Path, max_hands: int = 2):
         self.model_path = model_path
         self.max_hands = max_hands
         self._landmarker = None
