@@ -53,3 +53,6 @@ Desktop.ini
 # Temporary files
 *.tmp
 *.bak
+
+# Model AI lokal
+src/klikangin/assets/models/*.task
