@@ -43,3 +43,8 @@ SessionSupervisor menutup model dan kamera saat keluar atau gagal. Kehilangan pe
 ## 7.3
 
 Ctrl+Alt+F10 memakai RegisterHotKey dan PeekMessageW pada thread tersendiri. Watchdog dapat menutup gerbang dan melepas drag tanpa frame baru. Konflik dan penghentian diuji dengan tiruan. 596 tes lulus. Pintasan fisik belum diverifikasi.
+
+
+## 7.4
+
+Jalankan python scripts/core_prototype.py dari .venv. E mengaktifkan pengenalan latihan, 1?3 memilih mode, P menjeda, spasi menghentikan, R mereset, Q keluar. Diagnostik dan kontrol diuji tanpa kamera. 598 tes lulus.
