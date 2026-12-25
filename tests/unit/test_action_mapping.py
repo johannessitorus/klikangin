@@ -477,3 +477,56 @@ def test_pointer_scroll_isolation():
     assert sample(0.3, Gesture.POINTING, 0.1, 0.1) is None
     assert sample(0.35, Gesture.UNKNOWN, 0.4, 0.4) is None
     assert sample(0.4, Gesture.POINTING, 0.8, 0.8) is None
+
+
+def pointer_frame(mapper, time, pose, x=0.5):
+    distances = [0.8] * 4
+    if pose in FINGERS:
+        distances[FINGERS.index(pose)] = 0.15
+    return mapper.update(
+        time,
+        replace(
+            make_result(time, pose=pose, pinch_pressed=pose is Gesture.PINCH_INDEX),
+            index_tip=(x, 0.5),
+            pinch_distances=tuple(distances),
+        ),
+    )
+
+
+FINGERS = [Gesture.PINCH_INDEX, Gesture.PINCH_MIDDLE, Gesture.PINCH_RING]
+
+
+def pointed():
+    mapper = GestureActionMapper()
+    activate(mapper)
+    pointer_frame(mapper, 0.1, Gesture.POINTING)
+    return mapper, pointer_frame(mapper, 0.15, Gesture.POINTING, 0.6).target
+
+
+@pytest.mark.parametrize(
+    "pose,action",
+    list(
+        zip(
+            FINGERS,
+            [ActionType.LEFT_CLICK, ActionType.RIGHT_CLICK, ActionType.DOUBLE_CLICK],
+            strict=True,
+        )
+    ),
+)
+def test_release_click(pose, action):
+    mapper, target = pointed()
+    for time in (0.2, 0.3):
+        assert pointer_frame(mapper, time, pose) is None
+    intent = pointer_frame(mapper, 0.35, Gesture.OPEN_PALM)
+    assert (intent.action, intent.target) == (action, target)
+    assert pointer_frame(mapper, 0.4, Gesture.OPEN_PALM) is None
+
+
+@pytest.mark.parametrize(
+    "pose", [Gesture.UNKNOWN, Gesture.FIST, Gesture.PINCH_RING, Gesture.OPEN_PALM]
+)
+def test_cancel_click(pose):
+    mapper, _ = pointed()
+    pointer_frame(mapper, 0.2, Gesture.PINCH_INDEX)
+    assert pointer_frame(mapper, 0.25, pose) is None
+    assert pointer_frame(mapper, 0.35, Gesture.OPEN_PALM) is None

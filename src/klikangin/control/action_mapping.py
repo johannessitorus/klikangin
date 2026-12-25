@@ -35,6 +35,9 @@ class ControlMode(StrEnum):
 
 
 class ActionType(StrEnum):
+    LEFT_CLICK = "LEFT_CLICK"
+    RIGHT_CLICK = "RIGHT_CLICK"
+    DOUBLE_CLICK = "DOUBLE_CLICK"
     MOVE = "MOVE"
     SCROLL = "SCROLL"
     """Jenis aksi yang dapat dihasilkan gesture."""
@@ -74,6 +77,13 @@ SWIPE_ACTIONS = {
 }
 
 
+CLICKS = {
+    Gesture.PINCH_INDEX: ActionType.LEFT_CLICK,
+    Gesture.PINCH_MIDDLE: ActionType.RIGHT_CLICK,
+    Gesture.PINCH_RING: ActionType.DOUBLE_CLICK,
+}
+
+
 class GestureActionMapper:
     """Memetakan gesture aman menjadi instruksi aksi."""
 
@@ -97,6 +107,11 @@ class GestureActionMapper:
     def reset(self) -> None:
         """Menghapus seluruh sesi pemetaan aksi."""
 
+        self._released_at: float | None = None
+        self._ready = False
+        self._target: CursorPosition | None = None
+        self._finger: Gesture | None = None
+        self._pressed_at: float | None = None
         self._cursor = CursorMapper()
         self._smooth = CursorSmoother()
         self._scroll = ScrollController()
@@ -260,6 +275,11 @@ class GestureActionMapper:
 
     def _pointer(self, timestamp: float, result: PipelineResult) -> ActionIntent | None:
         pose = result.raw_gesture
+        click = self._click(timestamp, result)
+        if self._finger or click:
+            self._smooth.reset()
+            self._scroll.reset()
+            return click
         safe = (
             result.safety.can_start_action
             and not result.safety.cancel_required
@@ -273,6 +293,8 @@ class GestureActionMapper:
             previous = self._smooth.position
             target = self._smooth.update(timestamp, self._cursor.map(result.index_tip))
             if previous and target and target != previous:
+                self._ready = True
+                self._target = target
                 return ActionIntent(
                     ActionType.MOVE,
                     self.mode,
@@ -295,3 +317,76 @@ class GestureActionMapper:
         else:
             self._scroll.reset()
         return None
+
+    def _click(self, now: float, r: PipelineResult) -> ActionIntent | None:
+        pose = r.raw_gesture
+        distances = r.pinch_distances
+        if (
+            not distances
+            or len(distances) != 4
+            or any(
+                type(d) not in (int, float) or not isfinite(d) or d < 0
+                for d in distances
+            )
+            or r.safety.cancel_required
+            or r.motion_event
+            or r.pinch_event is PinchEvent.CANCELLED
+        ):
+            self._cancel()
+            return None
+        if pose is Gesture.OPEN_PALM and min(distances) >= 0.35 and not r.pinch_pressed:
+            if self._released_at is None:
+                self._released_at = now
+            duration = (
+                self._released_at - self._pressed_at
+                if self._pressed_at is not None
+                else 0
+            )
+            if r.stable_gesture is Gesture.UNKNOWN:
+                return None
+            finger, start = self._finger, self._pressed_at
+            self._cancel()
+            if self._neutral_release(r):
+                self._ready = True
+                if finger and start is not None and 0.12 <= duration < 0.55:
+                    return ActionIntent(
+                        CLICKS[finger], self.mode, now, r.safety.track_id, self._target
+                    )
+            return None
+        if (
+            self._released_at is not None
+            or pose not in CLICKS
+            or not isinstance(pose, Gesture)
+            or (self._finger and self._finger is not pose)
+        ):
+            self._cancel()
+            return None
+        index = list(CLICKS).index(pose)
+        if (
+            min(distances[:index] + distances[index + 1 :]) < 0.35
+            or distances[index] > 0.25
+        ):
+            self._cancel()
+            return None
+        if self._ready and self._target:
+            self._finger = pose
+            self._ready = False
+        if self._finger and r.stable_gesture is pose and r.safety.can_start_action:
+            if index == 0 and not r.pinch_pressed:
+                self._cancel()
+            elif self._pressed_at is None:
+                self._pressed_at = now
+        return None
+
+    def _neutral_release(self, r: PipelineResult) -> bool:
+        return (
+            r.safety.can_start_action
+            and r.stable_gesture is Gesture.OPEN_PALM
+            and r.pinch_event in (PinchEvent.NONE, PinchEvent.RELEASED)
+        )
+
+    def _cancel(self) -> None:
+        self._released_at = None
+        self._finger = None
+        self._pressed_at = None
+        self._ready = False

@@ -53,6 +53,7 @@ class PipelineResult:
     pinch_pressed: bool
     motion_event: MotionEvent | None
     thumb_index_distance: float | None
+    pinch_distances: tuple[float, float, float, float] | None = None
     index_tip: tuple[float, float] | None = None
     palm_position: tuple[float, float] | None = None
 
@@ -107,6 +108,7 @@ class SafetyPipeline:
         pinch_event: PinchEvent = PinchEvent.NONE,
         motion_event: MotionEvent | None = None,
         distance: float | None = None,
+        pinch_distances: tuple[float, float, float, float] | None = None,
         index_tip: tuple[float, float] | None = None,
         palm_position: tuple[float, float] | None = None,
     ) -> PipelineResult:
@@ -120,6 +122,7 @@ class SafetyPipeline:
             pinch_pressed=self._pinch.is_pressed,
             motion_event=motion_event,
             thumb_index_distance=distance,
+            pinch_distances=pinch_distances,
             index_tip=index_tip,
             palm_position=palm_position,
         )
@@ -394,6 +397,14 @@ class SafetyPipeline:
             stable_gesture=stable_gesture,
             pinch_event=pinch_event,
             motion_event=motion_event,
+            pinch_distances=(
+                features.thumb_index_distance,
+                features.thumb_middle_distance,
+                features.thumb_ring_distance,
+                features.thumb_pinky_distance,
+            )
+            if features
+            else None,
             index_tip=features.index_tip if features else None,
             palm_position=selection.palm_position,
             distance=distance,

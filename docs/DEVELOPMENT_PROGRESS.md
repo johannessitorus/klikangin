@@ -8,3 +8,8 @@ Baseline lokal mencakup 522 tes sebelumnya dan 36 tes pemetaan. Mapper menerima 
 ## 6.7.9B
 
 POINTING memakai telunjuk mentah dengan satu pencerminan, wilayah aktif dan peredam gerak. PEACE memakai perpindahan telapak. Sampel pertama menjadi acuan. 560 tes lulus.
+
+
+## 6.7.9C
+
+Telunjuk, tengah dan manis memicu klik kiri, kanan dan ganda setelah 120 hingga kurang dari 550 ms. Target wajib berasal dari gerak sebelumnya. Ambiguitas membatalkan klik. 567 tes lulus.
