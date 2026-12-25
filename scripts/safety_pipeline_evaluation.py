@@ -567,14 +567,14 @@ def draw_overlay(
     ]
 
     panel_x = image.shape[1]
-    
+
     image = cv2.copyMakeBorder(
         image,
-        top = 0,
-        bottom = 0,
-        left = 0,
-        right = 430,
-        borderType = cv2.BORDER_CONSTANT,
+        top=0,
+        bottom=0,
+        left=0,
+        right=430,
+        borderType=cv2.BORDER_CONSTANT,
         value=(18, 18, 18),
     )
 
