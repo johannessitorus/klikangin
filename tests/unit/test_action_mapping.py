@@ -1,0 +1,457 @@
+from dataclasses import replace
+
+import pytest
+
+from klikangin.control.action_mapping import (
+    ActionType,
+    ControlMode,
+    GestureActionMapper,
+)
+from klikangin.gestures.active_hand_selector import (
+    SelectionStatus,
+)
+from klikangin.gestures.dynamic_recognizer import (
+    DynamicGesture,
+    MotionEvent,
+)
+from klikangin.gestures.pinch_hysteresis import (
+    PinchEvent,
+)
+from klikangin.gestures.safety_controller import (
+    SafetyDecision,
+    SafetyState,
+)
+from klikangin.gestures.safety_pipeline import (
+    PipelineResult,
+)
+from klikangin.gestures.static_recognizer import (
+    Gesture,
+)
+from klikangin.gestures.watchdog import (
+    WatchdogSnapshot,
+    WatchdogStatus,
+)
+
+
+def make_result(
+    timestamp,
+    gesture=None,
+    *,
+    state=SafetyState.ARMED,
+    can_start=True,
+    cancel=False,
+    track_id=1,
+    selection=SelectionStatus.ACTIVE,
+    pose=Gesture.OPEN_PALM,
+    watchdog=WatchdogStatus.MONITORING,
+    pinch_pressed=False,
+    pinch_event=PinchEvent.NONE,
+):
+    motion = None
+
+    if gesture is not None:
+        dx, dy = {
+            DynamicGesture.SWIPE_RIGHT: (0.3, 0.0),
+            DynamicGesture.SWIPE_LEFT: (-0.3, 0.0),
+            DynamicGesture.SWIPE_UP: (0.0, -0.3),
+            DynamicGesture.SWIPE_DOWN: (0.0, 0.3),
+        }[gesture]
+
+        motion = MotionEvent(
+            gesture=gesture,
+            timestamp=timestamp,
+            duration=0.3,
+            displacement=0.3,
+            speed=1.0,
+            dx=dx,
+            dy=dy,
+        )
+
+    return PipelineResult(
+        selection_status=selection,
+        raw_gesture=pose,
+        stable_gesture=pose,
+        safety=SafetyDecision(
+            state=state,
+            track_id=track_id,
+            can_start_action=can_start,
+            cancel_required=cancel,
+        ),
+        watchdog=WatchdogSnapshot(
+            status=watchdog,
+        ),
+        pinch_event=pinch_event,
+        pinch_pressed=pinch_pressed,
+        motion_event=motion,
+        thumb_index_distance=0.8,
+    )
+
+
+def activate(mapper, start=0.0, track_id=1):
+    mapper.update(
+        start,
+        make_result(
+            start,
+            state=SafetyState.DISABLED,
+            track_id=None,
+            can_start=False,
+            cancel=True,
+            watchdog=WatchdogStatus.STOPPED,
+            selection=SelectionStatus.NO_HAND,
+            pose=Gesture.UNKNOWN,
+        ),
+    )
+
+    timestamp = start + 0.05
+
+    assert (
+        mapper.update(
+            timestamp,
+            make_result(
+                timestamp,
+                can_start=False,
+                track_id=track_id,
+            ),
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("mode", "gesture", "expected"),
+    [
+        (
+            ControlMode.PRESENTATION,
+            DynamicGesture.SWIPE_RIGHT,
+            ActionType.NEXT_SLIDE,
+        ),
+        (
+            ControlMode.PRESENTATION,
+            DynamicGesture.SWIPE_LEFT,
+            ActionType.PREVIOUS_SLIDE,
+        ),
+        (
+            ControlMode.MEDIA,
+            DynamicGesture.SWIPE_RIGHT,
+            ActionType.NEXT_TRACK,
+        ),
+        (
+            ControlMode.MEDIA,
+            DynamicGesture.SWIPE_LEFT,
+            ActionType.PREVIOUS_TRACK,
+        ),
+        (
+            ControlMode.MEDIA,
+            DynamicGesture.SWIPE_UP,
+            ActionType.VOLUME_UP,
+        ),
+        (
+            ControlMode.MEDIA,
+            DynamicGesture.SWIPE_DOWN,
+            ActionType.VOLUME_DOWN,
+        ),
+    ],
+)
+def test_swipe_mapping(mode, gesture, expected):
+    mapper = GestureActionMapper(mode)
+    activate(mapper)
+
+    intent = mapper.update(
+        0.10,
+        make_result(0.10, gesture),
+    )
+
+    assert intent is not None
+    assert intent.action == expected
+    assert intent.mode == mode
+    assert intent.timestamp == 0.10
+    assert intent.track_id == 1
+
+
+@pytest.mark.parametrize(
+    "gesture",
+    list(DynamicGesture),
+)
+def test_pointer_ignores_swipes(gesture):
+    mapper = GestureActionMapper(ControlMode.POINTER)
+    activate(mapper)
+
+    assert (
+        mapper.update(
+            0.10,
+            make_result(0.10, gesture),
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "gesture",
+    [
+        DynamicGesture.SWIPE_UP,
+        DynamicGesture.SWIPE_DOWN,
+    ],
+)
+def test_presentation_ignores_vertical_swipes(gesture):
+    mapper = GestureActionMapper(ControlMode.PRESENTATION)
+
+    activate(mapper)
+
+    assert (
+        mapper.update(
+            0.10,
+            make_result(0.10, gesture),
+        )
+        is None
+    )
+
+
+def test_requires_fresh_activation():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+
+    assert (
+        mapper.update(
+            0.10,
+            make_result(0.10, can_start=False),
+        )
+        is None
+    )
+
+    assert (
+        mapper.update(
+            0.15,
+            make_result(
+                0.15,
+                DynamicGesture.SWIPE_RIGHT,
+            ),
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"can_start": False},
+        {"cancel": True},
+        {"pose": Gesture.UNKNOWN},
+        {"pose": Gesture.FIST},
+        {"pinch_pressed": True},
+        {"pinch_event": PinchEvent.RELEASED},
+        {"watchdog": WatchdogStatus.TRIPPED},
+        {"selection": SelectionStatus.NO_HAND},
+        {"selection": SelectionStatus.MULTIPLE_HANDS},
+        {"state": SafetyState.EMERGENCY_STOP},
+        {"track_id": 2},
+    ],
+)
+def test_unsafe_action_is_blocked(options):
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    assert (
+        mapper.update(
+            0.10,
+            make_result(
+                0.10,
+                DynamicGesture.SWIPE_RIGHT,
+                **options,
+            ),
+        )
+        is None
+    )
+
+
+def test_no_motion_produces_no_action():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    assert (
+        mapper.update(
+            0.10,
+            make_result(0.10),
+        )
+        is None
+    )
+
+
+def test_stale_motion_is_rejected():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    result = make_result(
+        0.08,
+        DynamicGesture.SWIPE_RIGHT,
+    )
+
+    assert mapper.update(0.10, result) is None
+
+
+def test_duplicate_frame_is_rejected():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    result = make_result(
+        0.10,
+        DynamicGesture.SWIPE_RIGHT,
+    )
+
+    assert mapper.update(0.10, result) is not None
+    assert mapper.update(0.10, result) is None
+
+
+def test_raw_gesture_conflict_is_rejected():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    result = make_result(
+        0.10,
+        DynamicGesture.SWIPE_RIGHT,
+    )
+
+    result = replace(
+        result,
+        raw_gesture=Gesture.PINCH_INDEX,
+    )
+
+    assert mapper.update(0.10, result) is None
+
+
+def test_action_cooldown():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    assert (
+        mapper.update(
+            0.10,
+            make_result(
+                0.10,
+                DynamicGesture.SWIPE_UP,
+            ),
+        )
+        is not None
+    )
+
+    assert (
+        mapper.update(
+            0.20,
+            make_result(
+                0.20,
+                DynamicGesture.SWIPE_UP,
+            ),
+        )
+        is None
+    )
+
+    for timestamp in (0.30, 0.40):
+        mapper.update(
+            timestamp,
+            make_result(timestamp),
+        )
+
+    assert (
+        mapper.update(
+            0.50,
+            make_result(
+                0.50,
+                DynamicGesture.SWIPE_UP,
+            ),
+        )
+        is not None
+    )
+
+
+def test_mode_change_requires_reactivation():
+    mapper = GestureActionMapper(ControlMode.PRESENTATION)
+
+    activate(mapper)
+
+    mapper.set_mode(ControlMode.MEDIA)
+
+    assert (
+        mapper.update(
+            0.10,
+            make_result(
+                0.10,
+                DynamicGesture.SWIPE_RIGHT,
+            ),
+        )
+        is None
+    )
+
+    activate(mapper, start=0.20)
+
+    intent = mapper.update(
+        0.30,
+        make_result(
+            0.30,
+            DynamicGesture.SWIPE_RIGHT,
+        ),
+    )
+
+    assert intent is not None
+    assert intent.action == ActionType.NEXT_TRACK
+
+
+def test_large_frame_gap_cancels_session():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    assert (
+        mapper.update(
+            0.30,
+            make_result(
+                0.30,
+                DynamicGesture.SWIPE_RIGHT,
+            ),
+        )
+        is None
+    )
+
+    assert (
+        mapper.update(
+            0.35,
+            make_result(
+                0.35,
+                DynamicGesture.SWIPE_RIGHT,
+            ),
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        -1.0,
+        float("nan"),
+        float("inf"),
+        True,
+    ],
+)
+def test_invalid_timestamp(timestamp):
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+
+    assert (
+        mapper.update(
+            timestamp,
+            make_result(
+                0.10,
+                DynamicGesture.SWIPE_RIGHT,
+            ),
+        )
+        is None
+    )
+
+
+def test_invalid_mode():
+    with pytest.raises(ValueError):
+        GestureActionMapper("MEDIA")
+
+
+def test_untyped_selection_cannot_authorize_swipe():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+    frame = make_result(0.1, DynamicGesture.SWIPE_RIGHT, selection="ACTIVE")
+    assert mapper.update(0.1, frame) is None
