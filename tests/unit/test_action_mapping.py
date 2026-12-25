@@ -557,3 +557,39 @@ def test_drag_aborted(pose):
     assert pointer_frame(mapper, 0.85, pose).action is ActionType.DRAG_CANCEL
     assert not mapper.dragging
     assert pointer_frame(mapper, 0.9, Gesture.OPEN_PALM) is None
+
+
+@pytest.mark.parametrize("mode", list(ControlMode))
+def test_deliberate_media_fist(mode):
+    mapper = GestureActionMapper(mode)
+    activate(mapper)
+    mapper.update(0.1, make_result(0.1))
+    for i in range(8):
+        now = 0.2 + i * 0.1
+        assert (
+            mapper.update(
+                now, make_result(now, pose=Gesture.FIST, can_start=False, cancel=True)
+            )
+            is None
+        )
+    intent = mapper.update(1.0, make_result(1.0))
+    if mode is ControlMode.MEDIA:
+        assert intent.action is ActionType.PLAY_PAUSE
+    else:
+        assert intent is None
+    assert mapper.update(1.05, make_result(1.05)) is None
+
+
+def test_swipe_reset_fist_is_silent():
+    mapper = GestureActionMapper(ControlMode.MEDIA)
+    activate(mapper)
+    assert mapper.update(0.1, make_result(0.1, DynamicGesture.SWIPE_UP))
+    for i in range(8):
+        now = 0.2 + i * 0.1
+        assert (
+            mapper.update(
+                now, make_result(now, pose=Gesture.FIST, can_start=False, cancel=True)
+            )
+            is None
+        )
+    assert mapper.update(1.0, make_result(1.0)) is None

@@ -18,3 +18,8 @@ Telunjuk, tengah dan manis memicu klik kiri, kanan dan ganda setelah 120 hingga 
 ## 6.7.9D
 
 Tahan telunjuk 550 ms untuk memulai seret relatif. Pose yang bertentangan membatalkan seret. Pelepasan tombol dan pemulihan diuji di MouseController. 571 tes lulus.
+
+
+## 6.7.9E
+
+Mode Media mensyaratkan telapak terbuka sebelum kepalan stabil 650 ms hingga 2 detik, lalu kembali terbuka. Kepalan pertama setelah swipe hanya untuk reset. 575 tes lulus.

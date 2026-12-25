@@ -35,6 +35,7 @@ class ControlMode(StrEnum):
 
 
 class ActionType(StrEnum):
+    PLAY_PAUSE = "PLAY_PAUSE"
     DRAG_START = "DRAG_START"
     DRAG_MOVE = "DRAG_MOVE"
     DRAG_END = "DRAG_END"
@@ -112,6 +113,8 @@ class GestureActionMapper:
         """Menghapus seluruh sesi pemetaan aksi."""
 
         self._released_at: float | None = None
+        self._fist_since: float | None = None
+        self._media_ready = False
         self._ready = False
         self._target: CursorPosition | None = None
         self._finger: Gesture | None = None
@@ -254,6 +257,10 @@ class GestureActionMapper:
         if self.mode is ControlMode.POINTER:
             return self._pointer(timestamp, result)
 
+        if self.mode is ControlMode.MEDIA and self._media(timestamp, result):
+            return ActionIntent(
+                ActionType.PLAY_PAUSE, self.mode, timestamp, self._track_id
+            )
         # Gesture ambigu atau dibatalkan tidak menghasilkan aksi.
         if (
             not safety.can_start_action
@@ -476,3 +483,48 @@ class GestureActionMapper:
                 ActionType.DRAG_MOVE, self.mode, now, r.safety.track_id, target
             )
         return None
+
+    def _media(self, now: float, r: PipelineResult) -> bool:
+        # Kepalan pertama sesudah swipe hanya membuka pengunci gerak.
+        if r.motion_event or r.pinch_pressed or r.pinch_event is not PinchEvent.NONE:
+            self._media_ready = False
+            self._fist_since = None
+            return False
+        if r.raw_gesture is Gesture.FIST:
+            if (
+                self._media_ready
+                and r.stable_gesture is Gesture.FIST
+                and r.safety.cancel_required
+                and not r.safety.can_start_action
+            ):
+                if self._fist_since is None:
+                    self._fist_since = now
+            elif r.stable_gesture is not Gesture.UNKNOWN:
+                self._media_ready = False
+                self._fist_since = None
+            return False
+        if r.raw_gesture is Gesture.OPEN_PALM:
+            if r.stable_gesture is Gesture.UNKNOWN:
+                return False
+            if (
+                self._neutral_pose(r)
+                and r.safety.can_start_action
+                and not r.safety.cancel_required
+            ):
+                start = self._fist_since
+                self._fist_since = None
+                self._media_ready = True
+                if (
+                    start is not None
+                    and 0.65 <= now - start <= 2
+                    and (
+                        self._last_action_at is None
+                        or now - self._last_action_at >= self.COOLDOWN
+                    )
+                ):
+                    self._last_action_at = now
+                    return True
+                return False
+        self._media_ready = False
+        self._fist_since = None
+        return False
