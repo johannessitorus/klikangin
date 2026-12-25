@@ -123,7 +123,7 @@ class ActionDispatcher:
             not GestureActionMapper._valid_tracking(r)
             or r.safety.state is not SafetyState.ARMED
             or r.safety.cancel_required
-            or not r.safety.can_start_action
+            or (not r.safety.can_start_action and action is not A.DRAG_END)
         ):
             return False
         if (

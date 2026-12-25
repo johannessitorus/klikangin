@@ -48,3 +48,8 @@ Ctrl+Alt+F10 memakai RegisterHotKey dan PeekMessageW pada thread tersendiri. Wat
 ## 7.4
 
 Jalankan python scripts/core_prototype.py dari .venv. E mengaktifkan pengenalan latihan, 1?3 memilih mode, P menjeda, spasi menghentikan, R mereset, Q keluar. Diagnostik dan kontrol diuji tanpa kamera. 598 tes lulus.
+
+
+## 7.5
+
+Uji frame sintetis menemukan kepalan reset yang ikut memicu play/pause dan pelepasan seret yang selalu dianggap batal selama stabilisasi. Pengunci swipe kini menunggu kepalan stabil, dan transisi pelepasan eksplisit hanya bisa mengangkat tombol seret. Frame terlambat memutus sesi. Skenario mencakup landmark sintetis tanpa penggantian ekstraksi, konflik pose, mode, kegagalan pengiriman dan pemulihan. 631 tes lulus.

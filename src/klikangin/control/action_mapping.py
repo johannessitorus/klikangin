@@ -35,6 +35,8 @@ class ControlMode(StrEnum):
 
 
 class ActionType(StrEnum):
+    """Jenis aksi dari satu frame tervalidasi."""
+
     PLAY_PAUSE = "PLAY_PAUSE"
     DRAG_START = "DRAG_START"
     DRAG_MOVE = "DRAG_MOVE"
@@ -45,7 +47,6 @@ class ActionType(StrEnum):
     DOUBLE_CLICK = "DOUBLE_CLICK"
     MOVE = "MOVE"
     SCROLL = "SCROLL"
-    """Jenis aksi yang dapat dihasilkan gesture."""
 
     NEXT_SLIDE = "NEXT_SLIDE"
     PREVIOUS_SLIDE = "PREVIOUS_SLIDE"
@@ -114,6 +115,8 @@ class GestureActionMapper:
 
         self._released_at: float | None = None
         self._fist_since: float | None = None
+        self._unlock_since: float | None = None
+        self._swipe_locked = False
         self._media_ready = False
         self._ready = False
         self._target: CursorPosition | None = None
@@ -369,6 +372,15 @@ class GestureActionMapper:
         ):
             self._cancel()
             return None
+        # Zona histeresis menahan kandidat tanpa mengizinkan perintah baru.
+        if self._finger and self._pressed_at is not None and self._released_at is None:
+            held = list(CLICKS).index(self._finger)
+            if (
+                0.25 < distances[held] < 0.35
+                and min(distances[:held] + distances[held + 1 :]) >= 0.35
+                and pose in (Gesture.OPEN_PALM, Gesture.POINTING, self._finger)
+            ):
+                return None
         if pose is Gesture.OPEN_PALM and min(distances) >= 0.35 and not r.pinch_pressed:
             if self._released_at is None:
                 self._released_at = now
@@ -382,7 +394,7 @@ class GestureActionMapper:
             finger, start = self._finger, self._pressed_at
             self._cancel()
             if self._neutral_release(r):
-                self._ready = True
+                self._ready = False
                 if finger and start is not None and 0.12 <= duration < 0.55:
                     return ActionIntent(
                         CLICKS[finger], self.mode, now, r.safety.track_id, self._target
@@ -442,7 +454,13 @@ class GestureActionMapper:
 
     def _drag(self, now: float, r: PipelineResult) -> ActionIntent | None:
         if (
-            self._neutral_release(r)
+            (
+                self._neutral_release(r)
+                or (
+                    r.pinch_event is PinchEvent.RELEASED
+                    and r.stable_gesture is Gesture.UNKNOWN
+                )
+            )
             and r.raw_gesture is Gesture.OPEN_PALM
             and not r.pinch_pressed
             and not r.safety.cancel_required
@@ -450,6 +468,7 @@ class GestureActionMapper:
             and min(r.pinch_distances) >= 0.35
         ):
             self._drag_origin = None
+            self._target = None
             self._cancel()
             return ActionIntent(ActionType.DRAG_END, self.mode, now, r.safety.track_id)
         point = self._cursor.map(r.index_tip)
@@ -463,6 +482,11 @@ class GestureActionMapper:
             or r.pinch_event is not PinchEvent.NONE
             or r.motion_event
             or not r.pinch_distances
+            or len(r.pinch_distances) != 4
+            or any(
+                type(d) not in (int, float) or not isfinite(d)
+                for d in r.pinch_distances
+            )
             or min(r.pinch_distances[1:]) < 0.35
             or not 0 <= r.pinch_distances[0] < 0.35
         ):
@@ -485,6 +509,20 @@ class GestureActionMapper:
         return None
 
     def _media(self, now: float, r: PipelineResult) -> bool:
+        if r.motion_event:
+            self._swipe_locked = True
+        if self._swipe_locked:
+            self._media_ready = False
+            self._fist_since = None
+            if r.raw_gesture is Gesture.FIST and r.stable_gesture is Gesture.FIST:
+                if self._unlock_since is None:
+                    self._unlock_since = now
+                elif now - self._unlock_since >= 0.15:
+                    self._swipe_locked = False
+                    self._unlock_since = None
+            else:
+                self._unlock_since = None
+            return False
         # Kepalan pertama sesudah swipe hanya membuka pengunci gerak.
         if r.motion_event or r.pinch_pressed or r.pinch_event is not PinchEvent.NONE:
             self._media_ready = False

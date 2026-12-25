@@ -26,16 +26,36 @@ class Frames:
     def track(self, frame):
         return TrackingResult(frame.frame_id, frame.captured_at_ns, self.hands, 2.0)
 
-    def frame(self, pose=Gesture.OPEN_PALM, x=0.5, count=1):
+    def frame(self, pose=Gesture.OPEN_PALM, x=0.5, count=1, y=0.5, ambiguous=False):
         self.tick += 1
-        self.features = replace(make_features(pose), index_tip=(x, 0.5))
-        self.hands = (make_hand(), make_hand(0.3))[:count]
+        if pose is Gesture.PEACE:
+            base = make_features(Gesture.POINTING)
+            self.features = replace(
+                base,
+                fingers=tuple(
+                    replace(f, is_extended=True) if f.name == "Middle" else f
+                    for f in base.fingers
+                ),
+            )
+        elif pose in (Gesture.PINCH_MIDDLE, Gesture.PINCH_RING):
+            key = (
+                "thumb_middle_distance"
+                if pose is Gesture.PINCH_MIDDLE
+                else "thumb_ring_distance"
+            )
+            self.features = replace(make_features(Gesture.POINTING), **{key: 0.15})
+        else:
+            self.features = make_features(pose)
+        self.features = replace(self.features, index_tip=(x, y))
+        if ambiguous:
+            self.features = replace(self.features, thumb_middle_distance=0.15)
+        self.hands = (make_hand(x, y), make_hand(0.3))[:count]
         return self.engine.process(
             CameraFrame(self.tick, self.tick * 50000000, self.image), self
         )
 
-    def arm(self):
-        self.engine.enable()
+    def arm(self, mode=ControlMode.POINTER):
+        self.engine.enable(mode)
         for _ in range(13):
             assert not self.frame(Gesture.FIST).simulated
         for _ in range(5):
@@ -149,3 +169,223 @@ def test_interrupt_during_tracking(frames, monkeypatch):
     report = frames.frame()
     assert not report.simulated
     assert report.result.safety.state is SafetyState.EMERGENCY_STOP
+
+
+def actions(frames, pose, n, **kwargs):
+    reports = [frames.frame(pose, **kwargs) for _ in range(n)]
+    return [report.intent.action for report in reports if report.simulated]
+
+
+def aim(frames):
+    frames.arm()
+    assert not actions(frames, Gesture.POINTING, 5)
+    assert actions(frames, Gesture.POINTING, 1, x=0.55) == [ActionType.MOVE]
+
+
+@pytest.mark.parametrize(
+    "finger,action",
+    [
+        (Gesture.PINCH_INDEX, ActionType.LEFT_CLICK),
+        (Gesture.PINCH_MIDDLE, ActionType.RIGHT_CLICK),
+        (Gesture.PINCH_RING, ActionType.DOUBLE_CLICK),
+    ],
+)
+def test_click_observations(frames, finger, action):
+    aim(frames)
+    assert not actions(frames, finger, 8)
+    assert actions(frames, Gesture.OPEN_PALM, 8) == [action]
+
+
+@pytest.mark.parametrize("cause", ["conflict", "loss", "brief", "stop"])
+def test_pinch_fails_closed(frames, cause):
+    aim(frames)
+    assert not actions(frames, Gesture.PINCH_INDEX, 3 if cause == "brief" else 7)
+    if cause == "conflict":
+        assert not frames.frame(Gesture.PINCH_INDEX, ambiguous=True).simulated
+    if cause == "loss":
+        frames.frame(count=0)
+    if cause == "stop":
+        frames.engine.interrupt()
+    assert not actions(frames, Gesture.OPEN_PALM, 7)
+
+
+@pytest.mark.parametrize("end", ["release", "loss", "mode", "stop", "timeout"])
+def test_drag_chain(frames, end):
+    aim(frames)
+    assert actions(frames, Gesture.PINCH_INDEX, 17) == [ActionType.DRAG_START]
+    assert actions(frames, Gesture.PINCH_INDEX, 1, x=0.57) == [ActionType.DRAG_MOVE]
+    engine = frames.engine
+    assert engine.dispatcher.mouse.is_dragging
+    if end == "release":
+        assert actions(frames, Gesture.OPEN_PALM, 5) == [ActionType.DRAG_END]
+    elif end == "loss":
+        frames.frame(count=0)
+    elif end == "mode":
+        engine.enable(ControlMode.MEDIA)
+    elif end == "stop":
+        engine.interrupt()
+    else:
+        frames.tick += 10
+        assert engine.halted.wait(1)
+    assert not engine.dispatcher.mouse.is_dragging
+    assert engine.dispatcher.mouse.pending_release is None
+    assert engine.dispatcher.backend.batches[-1] == 1
+
+
+@pytest.mark.parametrize(
+    "mode,expected",
+    [
+        (ControlMode.MEDIA, [ActionType.PREVIOUS_TRACK]),
+        (ControlMode.PRESENTATION, [ActionType.PREVIOUS_SLIDE]),
+        (ControlMode.POINTER, []),
+    ],
+)
+def test_swipe_and_lock(frames, mode, expected):
+    frames.arm(mode)
+    results = [
+        frames.frame(x=x) for x in (0.55, 0.62, 0.69, 0.76, 0.7, 0.63, 0.56, 0.49)
+    ]
+    assert [r.intent.action for r in results if r.simulated] == expected
+    assert not actions(frames, Gesture.FIST, 18)
+    assert not actions(frames, Gesture.OPEN_PALM, 6)
+
+
+def test_play_pause_after_arm(frames):
+    frames.arm(ControlMode.MEDIA)
+    assert not actions(frames, Gesture.FIST, 19)
+    assert actions(frames, Gesture.OPEN_PALM, 8) == [ActionType.PLAY_PAUSE]
+
+
+def test_scroll_with_pose_change(frames):
+    frames.arm()
+    assert not actions(frames, Gesture.PEACE, 5)
+    assert actions(frames, Gesture.PEACE, 1, y=0.42) == [ActionType.SCROLL]
+    assert not actions(frames, Gesture.POINTING, 4, y=0.5)
+
+
+def test_sender_failure_stops(frames):
+    aim(frames)
+    dispatcher = frames.engine.dispatcher
+    dispatcher.backend.counts.append(0)
+    report = frames.frame(Gesture.POINTING, 0.62)
+    assert report.intent and not report.simulated and dispatcher.fault
+    assert not actions(frames, Gesture.POINTING, 6, x=0.65)
+    assert frames.engine.recover()
+    assert not actions(frames, Gesture.OPEN_PALM, 5)
+
+
+@pytest.mark.parametrize("delta", [0, -1, -9, 3])
+def test_bad_capture_time(frames, delta):
+    aim(frames)
+    frames.tick += 1
+    report = frames.engine.process(
+        CameraFrame(frames.tick, (frames.tick - 1 + delta) * 50000000, frames.image),
+        frames,
+    )
+    assert not report.simulated
+    assert not actions(frames, Gesture.POINTING, 6, x=0.6)
+
+
+def test_landmarks_to_cursor_without_feature_stub(monkeypatch):
+    from test_hand_features import OPEN_HAND_POINTS
+    from test_hand_features import make_hand as observation
+
+    source = Frames(monkeypatch)
+    monkeypatch.undo()
+
+    def capture(extended: int, delta: int = 0):
+        points = list(OPEN_HAND_POINTS)
+        for j in range(extended, 5):
+            base = 1 + j * 4
+            x, y = points[base + 1]
+            points[base + 2] = (x + 14, y + 20)
+            points[base + 3] = (x + 20, y + 38)
+        source.tick += 1
+        source.hands = (observation([(x + delta, y) for x, y in points]),)
+        return source.engine.process(
+            CameraFrame(source.tick, source.tick * 50000000, source.image), source
+        )
+
+    try:
+        source.engine.enable()
+        for _ in range(13):
+            assert not capture(0).simulated
+        for _ in range(5):
+            report = capture(5)
+        assert report.result.safety.state is SafetyState.ARMED
+        for _ in range(5):
+            assert not capture(2).simulated
+        report = capture(2, 20)
+        assert report.simulated and report.intent.action is ActionType.MOVE
+    finally:
+        source.engine.pause()
+
+
+@pytest.mark.parametrize(
+    "mode,dx,dy,action",
+    [
+        (ControlMode.MEDIA, -1, 0, ActionType.NEXT_TRACK),
+        (ControlMode.PRESENTATION, -1, 0, ActionType.NEXT_SLIDE),
+        (ControlMode.MEDIA, 0, -1, ActionType.VOLUME_UP),
+        (ControlMode.MEDIA, 0, 1, ActionType.VOLUME_DOWN),
+    ],
+)
+def test_swipe_direction(frames, mode, dx, dy, action):
+    frames.arm(mode)
+    reports = [
+        frames.frame(x=0.5 + dx * step, y=0.5 + dy * step)
+        for step in (0.05, 0.12, 0.19, 0.26)
+    ]
+    assert [r.intent.action for r in reports if r.simulated] == [action]
+    assert list(frames.engine.dispatcher.backend.batches) == [2]
+
+
+def test_drag_release_failure_requires_recovery(frames):
+    aim(frames)
+    assert actions(frames, Gesture.PINCH_INDEX, 17) == [ActionType.DRAG_START]
+    engine = frames.engine
+    engine.dispatcher.backend.counts.extend([0, 0, 0, 0, 1])
+    engine.interrupt()
+    assert engine.dispatcher.fault and engine.dispatcher.mouse.pending_release
+    assert not engine.recover()
+    assert engine.recover()
+    assert not actions(frames, Gesture.POINTING, 5)
+
+
+def test_no_auto_click_after_release(frames):
+    aim(frames)
+    for attempt in range(2):
+        assert not actions(frames, Gesture.PINCH_MIDDLE, 8)
+        assert actions(frames, Gesture.OPEN_PALM, 6) == (
+            [ActionType.RIGHT_CLICK] if attempt == 0 else []
+        )
+
+
+def test_no_scroll_after_losing_pose(frames):
+    frames.arm()
+    assert not actions(frames, Gesture.PEACE, 5)
+    assert not actions(frames, Gesture.UNKNOWN, 2, y=0.44)
+    assert not actions(frames, Gesture.PEACE, 4, y=0.41)
+
+
+def test_delayed_frame_disarms_even_before_watchdog(frames):
+    aim(frames)
+    frames.tick += 3
+    assert not frames.frame(Gesture.POINTING, 0.64).simulated
+    assert frames.engine.pipeline.state is SafetyState.DISABLED
+
+
+def test_conflicting_press_does_not_change_button(frames):
+    aim(frames)
+    assert not actions(frames, Gesture.PINCH_MIDDLE, 7)
+    assert not actions(frames, Gesture.PINCH_RING, 6)
+    assert not actions(frames, Gesture.OPEN_PALM, 6)
+
+
+def test_ambiguous_drag_cancels(frames):
+    aim(frames)
+    assert actions(frames, Gesture.PINCH_INDEX, 17) == [ActionType.DRAG_START]
+    report = frames.frame(Gesture.PINCH_INDEX, ambiguous=True)
+    assert report.intent.action is ActionType.DRAG_CANCEL
+    assert not frames.engine.dispatcher.mouse.is_dragging
+    assert not actions(frames, Gesture.OPEN_PALM, 6)

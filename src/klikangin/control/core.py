@@ -39,11 +39,13 @@ class CoreEngine:
         self.mapper = GestureActionMapper()
         self.dispatcher = ActionDispatcher(backend, clock)
         self.session = 0
+        self._previous: float | None = None
         self._armed = False
 
     def pause(self) -> None:
         self.dispatcher.stop()
         self._armed = False
+        self._previous = None
         self.mapper.reset()
         self.pipeline.disable()
 
@@ -89,6 +91,16 @@ class CoreEngine:
             if self.halted.is_set():
                 self.emergency()
             now = frame.captured_at_ns / 1_000_000_000
+            if (
+                self._armed
+                and self._previous is not None
+                and (
+                    now - self._previous > self.mapper.MAX_FRAME_GAP
+                    or self.clock() - now >= 0.15
+                )
+            ):
+                self.pause()
+            self._previous = now
             height, width = frame.image.shape[:2]
             result = self.pipeline.process(
                 now, tracking.hands, frame_width=width, frame_height=height
