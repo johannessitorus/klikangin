@@ -9,6 +9,7 @@ import cv2
 
 from klikangin.control.action_mapping import ControlMode
 from klikangin.control.core import CoreEngine, FrameReport, SessionSupervisor
+from klikangin.gestures.safety_controller import SafetyState
 from klikangin.platform.windows.hotkey import EmergencyHotkey
 from klikangin.vision.camera import Camera, CameraConfig
 from klikangin.vision.hand_tracker import HandTracker
@@ -30,6 +31,11 @@ def diagnostics(
 ) -> list[str]:
     r = report.result
     command = report.intent.action.value if report.intent else "-"
+    if report.intent and report.intent.target:
+        target = report.intent.target
+        command += f" ({target.x:.3f}, {target.y:.3f})"
+    elif report.intent and report.intent.notches:
+        command += f" {report.intent.notches:+d}"
     outcome = "berhasil" if report.simulated else ("ditolak" if report.intent else "-")
     return [
         f"LATIHAN | Kamera aktif | {fps:.1f} FPS | {report.tracking.inference_ms:.1f} ms",
@@ -90,6 +96,19 @@ def run(
                     start = now
                 image = cv2.flip(frame.image, 1)
                 lines = diagnostics(report, fps, engine.mapper.mode, hotkey.registered)
+                if engine.dispatcher.fault:
+                    lines[5] = "Pemulihan diperlukan | R coba lepaskan tombol"
+                elif engine.halted.is_set():
+                    lines[5] = "Darurat terkunci | R reset, E aktifkan ulang"
+                elif report.result.safety.state is SafetyState.DISABLED:
+                    lines[2] = "Jeda | Tekan E, kepalkan tangan lalu buka telapak"
+                if report.intent and report.intent.target:
+                    target = report.intent.target
+                    pixel = (
+                        round(target.x * (image.shape[1] - 1)),
+                        round(target.y * (image.shape[0] - 1)),
+                    )
+                    cv2.circle(image, pixel, 7, (0, 210, 255), 2)
                 if report.intent:
                     last_action = lines[4]
                     until = now + 0.5
@@ -116,9 +135,11 @@ def run(
                 ):
                     break
     finally:
-        engine.pause()
-        hotkey.close()
-        cv2.destroyAllWindows()
+        try:
+            engine.pause()
+        finally:
+            hotkey.close()
+            cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

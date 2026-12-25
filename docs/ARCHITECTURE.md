@@ -569,3 +569,14 @@ References consulted during design, December 22, 2026. Use official documentatio
 | Inno Setup distribution and commercial licensing | https://jrsoftware.org/inno-setup/downloads |
 | Cloudflare Pages limits | https://developers.cloudflare.com/pages/platform/limits/ |
 | GitHub Releases asset distribution | https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases |
+
+
+## 16. Prototipe mesin inti tahap 7
+
+SessionSupervisor membuka kamera dan HandTracker dalam kondisi nonaktif. CoreEngine menghubungkan CameraFrame ke hasil pelacakan dengan ID serta waktu tangkap yang sama. SafetyPipeline memilih satu tangan, mengekstrak fitur, menstabilkan pose, memeriksa izin dan memantau heartbeat. PipelineResult membawa koordinat mentah telunjuk, telapak dan empat jarak pinch. Preview dicerminkan setelah inferensi. Pemetaan kursor dan swipe masing-masing mencerminkan koordinat mentah satu kali.
+
+GestureActionMapper membatasi satu ActionIntent per frame. ActionDispatcher memeriksa mode, generasi sesi, identitas tangan, izin keselamatan, usia dan parameter sebelum memanggil controller. Jalur latihan membentuk paket Windows di memori dan mengirimkannya ke PracticeBackend. WindowsInputBackend tetap terpisah dari jalur latihan. Tidak tersedia opsi CLI untuk mengaktifkan pengiriman asli.
+
+Thread pintasan dan watchdog memanggil CoreEngine.interrupt untuk menutup gerbang, mengganti generasi dan mencoba melepas tombol simulasi tanpa menunggu hasil inferensi. Thread frame menyelaraskan status darurat. Hanya pemilik frame yang boleh mengubah mode, memulai sesi atau mereset pengenal. Kegagalan pemulihan mempertahankan blokir. Pengguna harus mengaktifkan ulang dan mengulangi pose aktivasi setelah reset.
+
+Panduan pengujian dan batas verifikasi tersedia di [Progres pengembangan](DEVELOPMENT_PROGRESS.md#76-evaluasi-dan-dokumentasi).

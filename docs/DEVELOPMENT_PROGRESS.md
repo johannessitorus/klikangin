@@ -4,52 +4,119 @@
 
 Baseline lokal mencakup 522 tes sebelumnya dan 36 tes pemetaan. Mapper menerima swipe horizontal untuk slide dan trek, serta vertikal untuk volume di mode Media. Pointer mengabaikan swipe. Pergantian mode memerlukan aktivasi ulang. Jeda antaraksi minimal 350 ms. Validasi tipe status seleksi memiliki tes regresi. Pengujian perangkat masih tertunda.
 
-
 ## 6.7.9B
 
 POINTING memakai telunjuk mentah dengan satu pencerminan, wilayah aktif dan peredam gerak. PEACE memakai perpindahan telapak. Sampel pertama menjadi acuan. 560 tes lulus.
-
 
 ## 6.7.9C
 
 Telunjuk, tengah dan manis memicu klik kiri, kanan dan ganda setelah 120 hingga kurang dari 550 ms. Target wajib berasal dari gerak sebelumnya. Ambiguitas membatalkan klik. 567 tes lulus.
 
-
 ## 6.7.9D
 
-Tahan telunjuk 550 ms untuk memulai seret relatif. Pose yang bertentangan membatalkan seret. Pelepasan tombol dan pemulihan diuji di MouseController. 571 tes lulus.
-
+Tahan pinch telunjuk 550 ms untuk memulai seret relatif. Pose yang bertentangan membatalkan seret. Pelepasan tombol dan pemulihan diuji di MouseController. 571 tes lulus.
 
 ## 6.7.9E
 
 Mode Media mensyaratkan telapak terbuka sebelum kepalan stabil 650 ms hingga 2 detik, lalu kembali terbuka. Kepalan pertama setelah swipe hanya untuk reset. 575 tes lulus.
 
-
 ## 6.7.10
 
 Dispatcher sinkron tanpa antrean memeriksa generasi, izin, identitas, parameter dan umur di bawah 150 ms. Controller Windows menggunakan backend latihan dengan simulasi pengiriman parsial. Kegagalan mengunci sesi hingga pemulihan eksplisit. 586 tes lulus.
-
 
 ## 7.1
 
 CoreEngine memeriksa identitas frame kamera dan hasil pelacakan. Waktu tangkap monotonik dipakai hingga dispatcher. Tes menggunakan citra kosong dan fitur sintetis untuk aktivasi, gerakan dan kehilangan tangan. 589 tes lulus.
 
-
 ## 7.2
 
 SessionSupervisor menutup model dan kamera saat keluar atau gagal. Kehilangan pelacakan aktif membutuhkan aktivasi baru. Reset darurat kembali ke kondisi nonaktif. 592 tes lulus.
-
 
 ## 7.3
 
 Ctrl+Alt+F10 memakai RegisterHotKey dan PeekMessageW pada thread tersendiri. Watchdog dapat menutup gerbang dan melepas drag tanpa frame baru. Konflik dan penghentian diuji dengan tiruan. 596 tes lulus. Pintasan fisik belum diverifikasi.
 
-
 ## 7.4
 
-Jalankan python scripts/core_prototype.py dari .venv. E mengaktifkan pengenalan latihan, 1?3 memilih mode, P menjeda, spasi menghentikan, R mereset, Q keluar. Diagnostik dan kontrol diuji tanpa kamera. 598 tes lulus.
-
+Jalankan python scripts/core_prototype.py dari .venv. E mengaktifkan pengenalan latihan, 1 sampai 3 memilih mode, P menjeda, spasi menghentikan, R mereset, Q keluar. Diagnostik dan kontrol diuji tanpa kamera. 598 tes lulus.
 
 ## 7.5
 
 Uji frame sintetis menemukan kepalan reset yang ikut memicu play/pause dan pelepasan seret yang selalu dianggap batal selama stabilisasi. Pengunci swipe kini menunggu kepalan stabil, dan transisi pelepasan eksplisit hanya bisa mengangkat tombol seret. Frame terlambat memutus sesi. Skenario mencakup landmark sintetis tanpa penggantian ekstraksi, konflik pose, mode, kegagalan pengiriman dan pemulihan. 631 tes lulus.
+
+
+## 7.6 Evaluasi dan dokumentasi
+
+Skrip core_evaluation.py menyediakan 14 skenario, keluaran JSON lokal, dan tes penutupan pratinjau dengan perangkat tiruan. Hasil otomatis lokal tersedia di `artifacts/evaluation/automated.json`. Berkas hasil diabaikan Git.
+
+**Implemented.** Tahap 6.7.9B sampai 7.6 tersedia dalam mode latihan lokal pada Windows 11 x64. Semua aksi menuju simulasi. Tampilan webcam memerlukan kamera dan model lokal.
+
+**Automated tests passed.** Baseline setelah 6.7.9A berjumlah 559 tes. Hasil akhir lokal 634 tes lulus, termasuk 49 tes pada gabungan tests/integration dan tests/unit/test_core.py. Ruff dan pip check lulus. Pengujian menggunakan jam terkontrol, perangkat tiruan, observasi sintetis dan backend simulasi. Sebagian tes memasok fitur langsung, satu rangkaian gerakan kursor memakai 21 landmark sintetis hingga ekstraksi dan pengiriman. Waktu inferensi buatan hanya dipakai untuk memeriksa tampilan dan perhitungan laporan.
+
+**Manual verification pending.** Webcam, pencahayaan, latensi, pintasan global fisik dan respons perangkat masih memerlukan pengamatan. **Fully verified** masih tertunda. Distribusi publik memerlukan validasi keselamatan pada perangkat.
+
+### Jalankan latihan
+
+Gunakan PowerShell di direktori proyek, lingkungan Python 3.13 yang sudah dipasang, dan model lokal di `src/klikangin/assets/models/hand_landmarker.task`. Opsi `--model` menerima lokasi berkas lain. Kamera bawaan menggunakan indeks 0. Tutup aplikasi lain yang memegang kamera jika perangkat sedang sibuk.
+
+```powershell
+.venv\Scripts\python.exe scripts\core_prototype.py --camera 0
+.venv\Scripts\python.exe scripts\core_evaluation.py --help
+.venv\Scripts\python.exe scripts\core_evaluation.py klik
+```
+
+1. Pilih mode dengan 1, 2 atau 3. Tekan E untuk mengizinkan latihan. Tampilkan satu tangan, kepalkan hingga status menunggu pelepasan, lalu buka telapak hingga ARMED. Pose aktivasi tidak mengirim aksi.
+2. Tekan P untuk jeda. Setelah berganti mode atau kehilangan pelacakan, tekan E dan ulangi aktivasi. Status nonaktif memerlukan E agar pengenal mulai memproses tangan.
+3. Tekan spasi saat jendela aktif atau uji Ctrl+Alt+F10 secara global untuk menghentikan sesi. Periksa status registrasi pintasan. Jika registrasi gagal, gunakan R hanya untuk latihan lokal. R meminta pemulihan pelepasan dan reset. Jika pemulihan gagal, sesi tetap terkunci.
+4. Tekan Q atau Esc untuk menutup model dan kamera. Proses baru dimulai nonaktif.
+
+### Kosakata latihan
+
+| Mode | Gerakan | Hasil simulasi |
+| --- | --- | --- |
+| Pointer | Telunjuk lurus lalu geser | Kursor bergerak setelah sampel acuan |
+| Pointer | Bentuk V lalu bergerak vertikal | Gulir dengan batas interval dan langkah |
+| Pointer | Ibu jari bertemu telunjuk, tengah atau manis | Klik kiri, kanan atau ganda sesudah telapak terbuka stabil |
+| Pointer | Tahan pinch telunjuk minimal 550 ms, geser lalu buka | Mulai, pindah, akhiri seret tanpa klik |
+| Presentasi | Sapu kanan atau kiri | Slide berikutnya atau sebelumnya |
+| Media | Sapu kanan atau kiri | Trek berikutnya atau sebelumnya |
+| Media | Sapu atas atau bawah | Volume naik atau turun satu langkah |
+| Media | Buka telapak, kepalkan stabil 650 ms hingga 2 detik, lalu buka | Putar atau jeda satu kali |
+
+Gerakkan kursor hingga ada MOVE sebelum setiap percobaan klik atau seret. Durasi klik dihitung sejak pinch stabil hingga awal pelepasan, minimal 120 ms dan kurang dari 550 ms. Pertahankan jarak jari lain. Gunakan kepalan singkat yang stabil untuk membuka pengunci setelah swipe, kemudian buka telapak. Kepalan pertama itu khusus reset. Gunakan kepalan terpisah untuk putar atau jeda. Gesture UNKNOWN hanya boleh memicu penghentian atau menunggu konfirmasi.
+
+### Protokol evaluasi manual
+
+Pilih satu skenario per proses. Baca instruksi terminal sebelum mengaktifkan latihan. Jalankan sepuluh percobaan per gesture dan catat jumlah aksi yang diinginkan, aksi salah, aksi ganda serta percobaan tanpa respons. Bandingkan dengan aksi simulasi di layar dan berkas JSON. Satu gerakan kontinu dapat menghasilkan beberapa MOVE, SCROLL atau DRAG_MOVE.
+
+| Kelompok | Argumen skenario | Pemeriksaan manual |
+| --- | --- | --- |
+| Dasar | diam, kursor, gulir | Nol aksi sebelum aktivasi, arah dan batas layar, respons saat pose berubah |
+| Tombol | klik, konflik, seret | Satu hasil per pelepasan sah, nol klik pada konflik atau seret |
+| Perintah | presentasi, media, putar | Arah swipe, reset, satu perintah per aksi |
+| Kehilangan izin | hilang, dua, mode | Tidak ada gerak lanjutan, tombol dilepas dan perlu aktivasi ulang |
+| Darurat | darurat, kamera | Ulangi dengan fokus berpindah dan jendela diminimalkan, periksa status dan tutup perangkat |
+
+Skrip menyimpan agregat waktu inferensi, status keamanan, hitungan aksi simulasi dan penolakan ke `artifacts/evaluation/` bila frame tersedia. Hasil keluar normal berbeda dari penilaian keberhasilan. Setelah meninjau percobaan, isi `manual_verdict` dengan `lulus` atau `gagal` secara lokal. Nilai awal null menandakan belum dinilai. Simpan catatan tanpa nama, wajah atau gambar. Bandingkan pencahayaan terang dan redup, tangan kiri dan kanan, serta jarak dekat dan jauh. Jika muncul aksi berbahaya, hentikan sesi dan catat urutan gerakan.
+
+Uji juga benturan registrasi, penghentian inferensi selama seret, tutup jendela saat aktif, kegagalan membuka model, pencabutan kamera, pemulihan dan restart. Pastikan tidak ada aktivasi otomatis dan tidak ada mouse atau keyboard sungguhan yang bergerak dari latihan. Verifikasi tombol fisik dan pengiriman asli memerlukan pengujian terkontrol terpisah sesudah pintasan darurat lolos pengujian Windows.
+
+### Reproduksi pengujian
+
+```powershell
+.venv\Scripts\ruff.exe check src tests scripts --fix
+.venv\Scripts\ruff.exe format src tests scripts
+.venv\Scripts\ruff.exe check src tests scripts
+.venv\Scripts\ruff.exe format --check src tests scripts
+.venv\Scripts\python.exe -m pytest tests/integration tests/unit/test_core.py -v
+.venv\Scripts\python.exe -m pytest -v
+.venv\Scripts\python.exe -m pip check
+git status
+```
+
+### Keterbatasan dan tahap 8
+
+- Backend latihan merekam ukuran paket. Keberhasilan simulasi hanya membuktikan alur internal. Efek pada aplikasi tujuan, konflik tombol fisik, waktu henti Windows dan pengiriman parsial perangkat belum diuji.
+- Pratinjau mengikuti loop kamera. Saat pembacaan tersendat, pembaruan layar dapat tertunda meskipun watchdog berjalan sendiri. Tombol jeda lokal memerlukan fokus jendela.
+- Ambang jarak, stabilisasi, batas jeda 150 ms dan timeout watchdog 300 ms memerlukan kalibrasi pada perangkat sasaran. Belum ada pengukuran akurasi, FPS atau latensi webcam nyata.
+- Prioritas tahap 8 adalah memvalidasi jalur darurat, mengukur kesalahan aktivasi dan latensi, lalu merancang antarmuka latihan PySide6/QML berdasarkan hasil tersebut.
