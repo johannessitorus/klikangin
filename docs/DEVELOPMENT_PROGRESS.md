@@ -33,3 +33,8 @@ Dispatcher sinkron tanpa antrean memeriksa generasi, izin, identitas, parameter 
 ## 7.1
 
 CoreEngine memeriksa identitas frame kamera dan hasil pelacakan. Waktu tangkap monotonik dipakai hingga dispatcher. Tes menggunakan citra kosong dan fitur sintetis untuk aktivasi, gerakan dan kehilangan tangan. 589 tes lulus.
+
+
+## 7.2
+
+SessionSupervisor menutup model dan kamera saat keluar atau gagal. Kehilangan pelacakan aktif membutuhkan aktivasi baru. Reset darurat kembali ke kondisi nonaktif. 592 tes lulus.

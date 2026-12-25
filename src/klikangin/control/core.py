@@ -12,7 +12,7 @@ from klikangin.control.action_mapping import (
 from klikangin.control.dispatcher import ActionDispatcher, PracticeBackend
 from klikangin.gestures.safety_controller import SafetyState
 from klikangin.gestures.safety_pipeline import PipelineResult, SafetyPipeline
-from klikangin.vision.camera import CameraFrame
+from klikangin.vision.camera import Camera, CameraFrame
 from klikangin.vision.hand_tracker import HandTracker, TrackingResult
 
 
@@ -37,9 +37,11 @@ class CoreEngine:
         self.mapper = GestureActionMapper()
         self.dispatcher = ActionDispatcher(backend, clock)
         self.session = 0
+        self._armed = False
 
     def pause(self) -> None:
         self.dispatcher.stop()
+        self._armed = False
         self.mapper.reset()
         self.pipeline.disable()
 
@@ -51,6 +53,19 @@ class CoreEngine:
         self.mapper.update(self.clock(), self.pipeline.disable())
         self.session = self.dispatcher.begin(mode)
         self.pipeline.enable()
+
+    def emergency(self) -> None:
+        self.dispatcher.stop()
+        self.mapper.reset()
+        self._armed = False
+        self.pipeline.emergency_stop()
+
+    def recover(self) -> bool:
+        self.pause()
+        if not self.dispatcher.recover():
+            return False
+        self.pipeline.clear_emergency()
+        return self.pipeline.state is SafetyState.DISABLED
 
     def process(self, frame: CameraFrame, tracker: HandTracker) -> FrameReport:
         session = self.session
@@ -66,6 +81,10 @@ class CoreEngine:
             result = self.pipeline.process(
                 now, tracking.hands, frame_width=width, frame_height=height
             )
+            if self._armed and result.safety.state is not SafetyState.ARMED:
+                self.pause()
+                return FrameReport(tracking, result, None, False)
+            self._armed = result.safety.state is SafetyState.ARMED
             intent = self.mapper.update(now, result)
             sent = False
             if result.safety.state is SafetyState.EMERGENCY_STOP:
@@ -80,3 +99,58 @@ class CoreEngine:
         except Exception:
             self.pause()
             raise
+
+
+class SessionSupervisor:
+    """Pemilik kamera dan model. Setiap pembukaan dimulai tanpa izin aksi."""
+
+    def __init__(
+        self, camera: Camera, tracker: HandTracker, engine: CoreEngine | None = None
+    ) -> None:
+        self.camera = camera
+        self.tracker = tracker
+        self.engine = engine or CoreEngine()
+        self.running = False
+
+    def start(self) -> None:
+        if self.running:
+            raise RuntimeError("Sesi sudah berjalan")
+        self.engine.pause()
+        try:
+            self.camera.open()
+            self.tracker.open()
+            self.running = True
+        except BaseException:
+            self._close_devices()
+            raise
+
+    def _close_devices(self) -> None:
+        try:
+            self.tracker.close()
+        finally:
+            self.camera.close()
+
+    def stop(self) -> None:
+        try:
+            self.engine.pause()
+        finally:
+            if self.running:
+                self.running = False
+                self._close_devices()
+
+    def step(self) -> tuple[CameraFrame, FrameReport]:
+        if not self.running:
+            raise RuntimeError("Kamera belum dibuka")
+        try:
+            frame = self.camera.read()
+            return frame, self.engine.process(frame, self.tracker)
+        except BaseException:
+            self.stop()
+            raise
+
+    def __enter__(self) -> "SessionSupervisor":
+        self.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.stop()

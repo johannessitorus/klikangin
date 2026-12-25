@@ -5,7 +5,7 @@ import pytest
 from test_safety_pipeline import make_features, make_hand
 
 from klikangin.control.action_mapping import ActionType
-from klikangin.control.core import CoreEngine
+from klikangin.control.core import ControlMode, CoreEngine, SessionSupervisor
 from klikangin.gestures.safety_controller import SafetyState
 from klikangin.gestures.static_recognizer import Gesture
 from klikangin.vision.camera import CameraFrame
@@ -68,3 +68,58 @@ def test_tracking_lost(frames, count):
     assert not frames.frame(count=count).simulated
     for _ in range(6):
         assert frames.frame().result.safety.state is not SafetyState.ARMED
+
+
+class Device:
+    def __init__(self):
+        self.closed = 0
+
+    def open(self):
+        pass
+
+    def close(self):
+        self.closed += 1
+
+    def read(self):
+        raise OSError("Kamera terputus")
+
+
+def test_resource_cleanup(frames):
+    camera, tracker = Device(), Device()
+    with (
+        pytest.raises(OSError),
+        SessionSupervisor(camera, tracker, frames.engine) as session,
+    ):
+        frames.arm()
+        session.step()
+    assert camera.closed == tracker.closed == 1
+    assert frames.engine.pipeline.state is SafetyState.DISABLED
+    with session:
+        assert frames.engine.pipeline.state is SafetyState.DISABLED
+    assert camera.closed == tracker.closed == 2
+
+
+def test_model_open_failure(frames, monkeypatch):
+    camera, tracker = Device(), Device()
+
+    def fail():
+        raise RuntimeError("Model gagal")
+
+    monkeypatch.setattr(tracker, "open", fail)
+    with pytest.raises(RuntimeError):
+        SessionSupervisor(camera, tracker, frames.engine).start()
+    assert camera.closed == tracker.closed == 1
+
+
+def test_mode_pause_and_emergency(frames):
+    engine = frames.engine
+    frames.arm()
+    session = engine.session
+    engine.enable(ControlMode.MEDIA)
+    assert engine.session != session
+    assert frames.frame().result.safety.state is not SafetyState.ARMED
+    engine.emergency()
+    with pytest.raises(RuntimeError):
+        engine.enable()
+    assert engine.recover()
+    assert engine.pipeline.state is SafetyState.DISABLED
