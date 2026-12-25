@@ -21,6 +21,13 @@ class VirtualKey(IntEnum):
     RIGHT = 0x27
     DOWN = 0x28
 
+    VOLUME_MUTE = 0xAD
+    VOLUME_DOWN = 0xAE
+    VOLUME_UP = 0xAF
+    MEDIA_NEXT_TRACK = 0xB0
+    MEDIA_PREV_TRACK = 0xB1
+    MEDIA_PLAY_PAUSE = 0xB3
+
 
 EXTENDED_KEYS = frozenset(
     {
@@ -32,6 +39,12 @@ EXTENDED_KEYS = frozenset(
         VirtualKey.UP,
         VirtualKey.RIGHT,
         VirtualKey.DOWN,
+        VirtualKey.VOLUME_MUTE,
+        VirtualKey.VOLUME_DOWN,
+        VirtualKey.VOLUME_UP,
+        VirtualKey.MEDIA_NEXT_TRACK,
+        VirtualKey.MEDIA_PREV_TRACK,
+        VirtualKey.MEDIA_PLAY_PAUSE,
     }
 )
 
