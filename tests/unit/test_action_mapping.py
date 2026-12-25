@@ -455,3 +455,25 @@ def test_untyped_selection_cannot_authorize_swipe():
     activate(mapper)
     frame = make_result(0.1, DynamicGesture.SWIPE_RIGHT, selection="ACTIVE")
     assert mapper.update(0.1, frame) is None
+
+
+def test_pointer_scroll_isolation():
+    mapper = GestureActionMapper()
+    activate(mapper)
+
+    def sample(time, pose, x, y):
+        return mapper.update(
+            time,
+            replace(
+                make_result(time, pose=pose), index_tip=(x, y), palm_position=(x, y)
+            ),
+        )
+
+    assert sample(0.1, Gesture.POINTING, 0.5, 0.5) is None
+    move = sample(0.15, Gesture.POINTING, 0.7, 0.5)
+    assert move.action is ActionType.MOVE and 0.36 < move.target.x < 0.5
+    assert sample(0.2, Gesture.PEACE, 0.5, 0.5) is None
+    assert sample(0.25, Gesture.PEACE, 0.5, 0.42).action is ActionType.SCROLL
+    assert sample(0.3, Gesture.POINTING, 0.1, 0.1) is None
+    assert sample(0.35, Gesture.UNKNOWN, 0.4, 0.4) is None
+    assert sample(0.4, Gesture.POINTING, 0.8, 0.8) is None

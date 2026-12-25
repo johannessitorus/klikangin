@@ -2,6 +2,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
 
+from klikangin.control.cursor_mapping import CursorMapper, CursorPosition
+from klikangin.control.cursor_smoothing import CursorSmoother
+from klikangin.control.scroll_controller import ScrollController
 from klikangin.gestures.active_hand_selector import (
     SelectionStatus,
 )
@@ -32,6 +35,8 @@ class ControlMode(StrEnum):
 
 
 class ActionType(StrEnum):
+    MOVE = "MOVE"
+    SCROLL = "SCROLL"
     """Jenis aksi yang dapat dihasilkan gesture."""
 
     NEXT_SLIDE = "NEXT_SLIDE"
@@ -51,6 +56,8 @@ class ActionIntent:
     mode: ControlMode
     timestamp: float
     track_id: int
+    target: CursorPosition | None = None
+    notches: int = 0
 
 
 SWIPE_ACTIONS = {
@@ -90,6 +97,9 @@ class GestureActionMapper:
     def reset(self) -> None:
         """Menghapus seluruh sesi pemetaan aksi."""
 
+        self._cursor = CursorMapper()
+        self._smooth = CursorSmoother()
+        self._scroll = ScrollController()
         self._track_id: int | None = None
         self._last_timestamp: float | None = None
         self._last_action_at: float | None = None
@@ -200,6 +210,9 @@ class GestureActionMapper:
             self.reset()
             return None
 
+        if self.mode is ControlMode.POINTER:
+            return self._pointer(timestamp, result)
+
         # Gesture ambigu atau dibatalkan tidak menghasilkan aksi.
         if (
             not safety.can_start_action
@@ -244,3 +257,41 @@ class GestureActionMapper:
             timestamp=timestamp,
             track_id=self._track_id,
         )
+
+    def _pointer(self, timestamp: float, result: PipelineResult) -> ActionIntent | None:
+        pose = result.raw_gesture
+        safe = (
+            result.safety.can_start_action
+            and not result.safety.cancel_required
+            and pose is result.stable_gesture
+            and not result.pinch_pressed
+            and result.pinch_event is PinchEvent.NONE
+            and result.motion_event is None
+        )
+        if safe and pose is Gesture.POINTING:
+            self._scroll.reset()
+            previous = self._smooth.position
+            target = self._smooth.update(timestamp, self._cursor.map(result.index_tip))
+            if previous and target and target != previous:
+                return ActionIntent(
+                    ActionType.MOVE,
+                    self.mode,
+                    timestamp,
+                    result.safety.track_id,
+                    target,
+                )
+            return None
+        self._smooth.reset()
+        if safe and pose is Gesture.PEACE:
+            event = self._scroll.update(timestamp, result.palm_position, active=True)
+            if event:
+                return ActionIntent(
+                    ActionType.SCROLL,
+                    self.mode,
+                    timestamp,
+                    result.safety.track_id,
+                    notches=event.notches,
+                )
+        else:
+            self._scroll.reset()
+        return None

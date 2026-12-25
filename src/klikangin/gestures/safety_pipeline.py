@@ -53,6 +53,8 @@ class PipelineResult:
     pinch_pressed: bool
     motion_event: MotionEvent | None
     thumb_index_distance: float | None
+    index_tip: tuple[float, float] | None = None
+    palm_position: tuple[float, float] | None = None
 
 
 class SafetyPipeline:
@@ -105,6 +107,8 @@ class SafetyPipeline:
         pinch_event: PinchEvent = PinchEvent.NONE,
         motion_event: MotionEvent | None = None,
         distance: float | None = None,
+        index_tip: tuple[float, float] | None = None,
+        palm_position: tuple[float, float] | None = None,
     ) -> PipelineResult:
         return PipelineResult(
             selection_status=selection_status,
@@ -116,6 +120,8 @@ class SafetyPipeline:
             pinch_pressed=self._pinch.is_pressed,
             motion_event=motion_event,
             thumb_index_distance=distance,
+            index_tip=index_tip,
+            palm_position=palm_position,
         )
 
     def _reset_tracking(self) -> PinchEvent:
@@ -295,6 +301,7 @@ class SafetyPipeline:
 
         self._last_track_id = selection.track_id
 
+        features = None
         raw_gesture = Gesture.UNKNOWN
         distance = None
 
@@ -387,5 +394,7 @@ class SafetyPipeline:
             stable_gesture=stable_gesture,
             pinch_event=pinch_event,
             motion_event=motion_event,
+            index_tip=features.index_tip if features else None,
+            palm_position=selection.palm_position,
             distance=distance,
         )
