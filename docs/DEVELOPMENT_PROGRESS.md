@@ -23,3 +23,8 @@ Tahan telunjuk 550 ms untuk memulai seret relatif. Pose yang bertentangan membat
 ## 6.7.9E
 
 Mode Media mensyaratkan telapak terbuka sebelum kepalan stabil 650 ms hingga 2 detik, lalu kembali terbuka. Kepalan pertama setelah swipe hanya untuk reset. 575 tes lulus.
+
+
+## 6.7.10
+
+Dispatcher sinkron tanpa antrean memeriksa generasi, izin, identitas, parameter dan umur di bawah 150 ms. Controller Windows menggunakan backend latihan dengan simulasi pengiriman parsial. Kegagalan mengunci sesi hingga pemulihan eksplisit. 586 tes lulus.
