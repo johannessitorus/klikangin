@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from threading import Event
 from time import monotonic
 
 from klikangin.control.action_mapping import (
@@ -33,7 +34,8 @@ class CoreEngine:
         backend: PracticeBackend | None = None,
     ) -> None:
         self.clock = clock
-        self.pipeline = SafetyPipeline(clock=clock)
+        self.halted = Event()
+        self.pipeline = SafetyPipeline(clock=clock, on_trip=self.interrupt)
         self.mapper = GestureActionMapper()
         self.dispatcher = ActionDispatcher(backend, clock)
         self.session = 0
@@ -47,15 +49,20 @@ class CoreEngine:
 
     def enable(self, mode: ControlMode = ControlMode.POINTER) -> None:
         self.pause()
-        if self.pipeline.state is not SafetyState.DISABLED:
+        if self.halted.is_set() or self.pipeline.state is not SafetyState.DISABLED:
             raise RuntimeError("Reset darurat diperlukan")
         self.mapper.set_mode(mode)
         self.mapper.update(self.clock(), self.pipeline.disable())
         self.session = self.dispatcher.begin(mode)
         self.pipeline.enable()
 
-    def emergency(self) -> None:
+    def interrupt(self) -> None:
+        """Jalur thread lain tidak mengubah pengenal yang sedang memproses frame."""
+        self.halted.set()
         self.dispatcher.stop()
+
+    def emergency(self) -> None:
+        self.interrupt()
         self.mapper.reset()
         self._armed = False
         self.pipeline.emergency_stop()
@@ -65,9 +72,12 @@ class CoreEngine:
         if not self.dispatcher.recover():
             return False
         self.pipeline.clear_emergency()
+        self.halted.clear()
         return self.pipeline.state is SafetyState.DISABLED
 
     def process(self, frame: CameraFrame, tracker: HandTracker) -> FrameReport:
+        if self.halted.is_set():
+            self.emergency()
         session = self.session
         try:
             tracking = tracker.track(frame)
@@ -76,6 +86,8 @@ class CoreEngine:
                 frame.captured_at_ns,
             ):
                 raise ValueError("Identitas frame berubah")
+            if self.halted.is_set():
+                self.emergency()
             now = frame.captured_at_ns / 1_000_000_000
             height, width = frame.image.shape[:2]
             result = self.pipeline.process(
@@ -87,7 +99,11 @@ class CoreEngine:
             self._armed = result.safety.state is SafetyState.ARMED
             intent = self.mapper.update(now, result)
             sent = False
-            if result.safety.state is SafetyState.EMERGENCY_STOP:
+            if (
+                self.halted.is_set()
+                or result.safety.state is SafetyState.EMERGENCY_STOP
+            ):
+                intent = None
                 self.dispatcher.stop()
             elif intent:
                 sent = self.dispatcher.dispatch(intent, result, session)

@@ -56,10 +56,12 @@ class SafetyWatchdog:
         config: WatchdogConfig | None = None,
         *,
         clock: Callable[[], float] = monotonic,
+        on_trip: Callable[[], None] | None = None,
     ) -> None:
         self.config = config or WatchdogConfig()
 
         self._clock = clock
+        self._on_trip = on_trip
         self._lock = Lock()
 
         self._wake_event = Event()
@@ -171,6 +173,9 @@ class SafetyWatchdog:
 
             if result.status != WatchdogStatus.MONITORING:
                 break
+
+        if self._trip_event.is_set() and self._on_trip:
+            self._on_trip()
 
     def start(self) -> bool:
         """Memulai pemantauan heartbeat."""

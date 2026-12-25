@@ -67,6 +67,7 @@ class SafetyPipeline:
         preferred_hand: str | None = None,
         watchdog_config: WatchdogConfig | None = None,
         clock: Callable[[], float] = monotonic,
+        on_trip: Callable[[], None] | None = None,
     ) -> None:
         self._clock = clock
 
@@ -85,6 +86,7 @@ class SafetyPipeline:
         self._watchdog = SafetyWatchdog(
             watchdog_config,
             clock=clock,
+            on_trip=on_trip,
         )
 
         self._last_track_id: int | None = None

@@ -6,6 +6,7 @@ from test_safety_pipeline import make_features, make_hand
 
 from klikangin.control.action_mapping import ActionType
 from klikangin.control.core import ControlMode, CoreEngine, SessionSupervisor
+from klikangin.control.cursor_mapping import CursorPosition
 from klikangin.gestures.safety_controller import SafetyState
 from klikangin.gestures.static_recognizer import Gesture
 from klikangin.vision.camera import CameraFrame
@@ -123,3 +124,28 @@ def test_mode_pause_and_emergency(frames):
         engine.enable()
     assert engine.recover()
     assert engine.pipeline.state is SafetyState.DISABLED
+
+
+def test_timeout_releases_without_inference(frames):
+    frames.arm()
+    engine = frames.engine
+    engine.dispatcher.mouse.start_drag(CursorPosition(0.5, 0.5))
+    frames.tick += 10
+    assert engine.halted.wait(1)
+    assert not engine.dispatcher.mouse.is_dragging
+    assert engine.dispatcher.mouse.pending_release is None
+    assert frames.frame().result.safety.state is SafetyState.EMERGENCY_STOP
+
+
+def test_interrupt_during_tracking(frames, monkeypatch):
+    frames.arm()
+    track = frames.track
+
+    def interrupted(frame):
+        frames.engine.interrupt()
+        return track(frame)
+
+    monkeypatch.setattr(frames, "track", interrupted)
+    report = frames.frame()
+    assert not report.simulated
+    assert report.result.safety.state is SafetyState.EMERGENCY_STOP
