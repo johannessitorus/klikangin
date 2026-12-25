@@ -35,6 +35,10 @@ class ControlMode(StrEnum):
 
 
 class ActionType(StrEnum):
+    DRAG_START = "DRAG_START"
+    DRAG_MOVE = "DRAG_MOVE"
+    DRAG_END = "DRAG_END"
+    DRAG_CANCEL = "DRAG_CANCEL"
     LEFT_CLICK = "LEFT_CLICK"
     RIGHT_CLICK = "RIGHT_CLICK"
     DOUBLE_CLICK = "DOUBLE_CLICK"
@@ -112,6 +116,8 @@ class GestureActionMapper:
         self._target: CursorPosition | None = None
         self._finger: Gesture | None = None
         self._pressed_at: float | None = None
+        self._drag_origin: CursorPosition | None = None
+        self._drag_filter = CursorSmoother()
         self._cursor = CursorMapper()
         self._smooth = CursorSmoother()
         self._scroll = ScrollController()
@@ -149,7 +155,27 @@ class GestureActionMapper:
             and result.pinch_event is PinchEvent.NONE
         )
 
-    def update(
+    @property
+    def dragging(self) -> bool:
+        return self._drag_origin is not None
+
+    def update(self, timestamp: float, result: PipelineResult) -> ActionIntent | None:
+        """Pembatalan hanya memerintahkan pelepasan tombol milik sesi."""
+        dragging = self.dragging
+        track = self._track_id
+        intent = self._map(timestamp, result)
+        if (
+            dragging
+            and not self.dragging
+            and intent is None
+            and type(timestamp) in (float, int)
+            and isfinite(timestamp)
+            and timestamp >= 0
+        ):
+            return ActionIntent(ActionType.DRAG_CANCEL, self.mode, timestamp, track)
+        return intent
+
+    def _map(
         self,
         timestamp: float,
         result: PipelineResult,
@@ -275,6 +301,8 @@ class GestureActionMapper:
 
     def _pointer(self, timestamp: float, result: PipelineResult) -> ActionIntent | None:
         pose = result.raw_gesture
+        if self.dragging:
+            return self._drag(timestamp, result)
         click = self._click(timestamp, result)
         if self._finger or click:
             self._smooth.reset()
@@ -376,6 +404,20 @@ class GestureActionMapper:
                 self._cancel()
             elif self._pressed_at is None:
                 self._pressed_at = now
+            elif index == 0 and now - self._pressed_at >= 0.55:
+                self._drag_origin = self._cursor.map(r.index_tip)
+                if self._drag_origin is None:
+                    self._cancel()
+                    return None
+                self._drag_filter.reset()
+                self._drag_filter.update(now, self._target)
+                return ActionIntent(
+                    ActionType.DRAG_START,
+                    self.mode,
+                    now,
+                    r.safety.track_id,
+                    self._target,
+                )
         return None
 
     def _neutral_release(self, r: PipelineResult) -> bool:
@@ -390,3 +432,47 @@ class GestureActionMapper:
         self._finger = None
         self._pressed_at = None
         self._ready = False
+
+    def _drag(self, now: float, r: PipelineResult) -> ActionIntent | None:
+        if (
+            self._neutral_release(r)
+            and r.raw_gesture is Gesture.OPEN_PALM
+            and not r.pinch_pressed
+            and not r.safety.cancel_required
+            and r.pinch_distances
+            and min(r.pinch_distances) >= 0.35
+        ):
+            self._drag_origin = None
+            self._cancel()
+            return ActionIntent(ActionType.DRAG_END, self.mode, now, r.safety.track_id)
+        point = self._cursor.map(r.index_tip)
+        if (
+            not point
+            or not r.safety.can_start_action
+            or r.safety.cancel_required
+            or r.raw_gesture is not Gesture.PINCH_INDEX
+            or r.stable_gesture is not Gesture.PINCH_INDEX
+            or not r.pinch_pressed
+            or r.pinch_event is not PinchEvent.NONE
+            or r.motion_event
+            or not r.pinch_distances
+            or min(r.pinch_distances[1:]) < 0.35
+            or not 0 <= r.pinch_distances[0] < 0.35
+        ):
+            self.reset()
+            return None
+
+        def bound(value: float) -> float:
+            return max(0.0, min(1.0, value))
+
+        desired = CursorPosition(
+            bound(self._target.x + point.x - self._drag_origin.x),
+            bound(self._target.y + point.y - self._drag_origin.y),
+        )
+        previous = self._drag_filter.position
+        target = self._drag_filter.update(now, desired)
+        if target and target != previous:
+            return ActionIntent(
+                ActionType.DRAG_MOVE, self.mode, now, r.safety.track_id, target
+            )
+        return None

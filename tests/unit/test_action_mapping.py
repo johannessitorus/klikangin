@@ -530,3 +530,30 @@ def test_cancel_click(pose):
     pointer_frame(mapper, 0.2, Gesture.PINCH_INDEX)
     assert pointer_frame(mapper, 0.25, pose) is None
     assert pointer_frame(mapper, 0.35, Gesture.OPEN_PALM) is None
+
+
+def dragging():
+    mapper, target = pointed()
+    for i in range(6):
+        assert pointer_frame(mapper, 0.2 + i * 0.1, Gesture.PINCH_INDEX) is None
+    start = pointer_frame(mapper, 0.8, Gesture.PINCH_INDEX)
+    assert start.action is ActionType.DRAG_START and start.target == target
+    return mapper
+
+
+def test_drag_and_drop():
+    mapper = dragging()
+    assert (
+        pointer_frame(mapper, 0.85, Gesture.PINCH_INDEX, 0.4).action
+        is ActionType.DRAG_MOVE
+    )
+    assert pointer_frame(mapper, 0.9, Gesture.OPEN_PALM).action is ActionType.DRAG_END
+    assert pointer_frame(mapper, 0.95, Gesture.OPEN_PALM) is None
+
+
+@pytest.mark.parametrize("pose", [Gesture.UNKNOWN, Gesture.FIST, Gesture.PINCH_RING])
+def test_drag_aborted(pose):
+    mapper = dragging()
+    assert pointer_frame(mapper, 0.85, pose).action is ActionType.DRAG_CANCEL
+    assert not mapper.dragging
+    assert pointer_frame(mapper, 0.9, Gesture.OPEN_PALM) is None

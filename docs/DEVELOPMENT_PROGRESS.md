@@ -13,3 +13,8 @@ POINTING memakai telunjuk mentah dengan satu pencerminan, wilayah aktif dan pere
 ## 6.7.9C
 
 Telunjuk, tengah dan manis memicu klik kiri, kanan dan ganda setelah 120 hingga kurang dari 550 ms. Target wajib berasal dari gerak sebelumnya. Ambiguitas membatalkan klik. 567 tes lulus.
+
+
+## 6.7.9D
+
+Tahan telunjuk 550 ms untuk memulai seret relatif. Pose yang bertentangan membatalkan seret. Pelepasan tombol dan pemulihan diuji di MouseController. 571 tes lulus.
