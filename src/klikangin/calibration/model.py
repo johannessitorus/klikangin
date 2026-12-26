@@ -1,7 +1,7 @@
 """Profil kalibrasi tanpa status izin atau data pengamatan."""
 
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import IntEnum
 from re import fullmatch
 from typing import Literal
@@ -112,6 +112,6 @@ class CalibrationProfile:
             self,
             profile_id=self.profile_id,
             created_at=self.created_at,
-            updated_at=utc_now(),
+            updated_at=max(utc_now(), self.updated_at + timedelta(microseconds=1)),
             **changes,
         )

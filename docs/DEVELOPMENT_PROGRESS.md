@@ -303,3 +303,8 @@ Setelah pemilihan tangan, setiap titik memerlukan POINTING stabil, minimal sembi
 ## 9.3 Sensitivitas dan penghalusan
 
 Kurva sensitivitas 0,5 sampai 2,0 mempertahankan titik tengah dan tepi. Konstanta waktu 20 sampai 200 ms memakai batas kecepatan, zona diam dan jeda filter lama. Rotasi diterapkan sebelum pencerminan. Filter menghapus riwayat saat konfigurasi berubah atau posisi tidak sah. Uji sintetis mencakup empat orientasi, dua kondisi mirror dan konfigurasi batas. Verifikasi manual tertunda.
+
+
+## 9.4 Penyimpanan SQLite
+
+Profil dan pilihan aktif memakai transaksi SQLite, migrasi basis data 1 ke 2 dan validasi profil saat pemuatan. Profil default terlindungi. Pemulihan eksplisit mengarantina data rusak, versi lebih baru ditolak. Database pengguna berada di LOCALAPPDATA/KlikAngin. Pengujian memakai tmp_path, tanpa menulis database pengguna.
