@@ -379,3 +379,39 @@ def test_swipe_with_small_direction_deviation(
 
     assert len(events) == 1
     assert events[0].gesture == expected
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+@pytest.mark.parametrize("vertical", [True, False])
+def test_diagonal_entry_cannot_end_as_swipe(sign, vertical):
+    recognizer = DynamicGestureRecognizer()
+    recognizer.update(0.0, None)
+    # Offset akhir lolos uji rasio, tetapi bagian awal menyilang sumbu.
+    for i, (forward, side) in enumerate(
+        [
+            (0, 0),
+            (0.03, -0.02),
+            (0.065, -0.04),
+            (0.11, -0.04),
+            (0.19, -0.03),
+            (0.26, -0.03),
+            (0.34, 0),
+            (0.42, 0),
+        ]
+    ):
+        x, y = sign * forward, side
+        if vertical:
+            x, y = y, x
+        assert recognizer.update((i + 1) * 0.05, (0.5 + x, 0.5 + y)) is None
+    for time in (0.45, 0.55, 0.65):
+        assert recognizer.update(time, None, release=True) is None
+    assert len(move_hand(recognizer, start_time=1.0)) == 1
+
+
+def test_initial_small_jitter_is_allowed():
+    recognizer = DynamicGestureRecognizer()
+    recognizer.update(0.0, None)
+    samples = [(0.4, 0.4), (0.39, 0.425), (0.47, 0.419), (0.53, 0.416), (0.61, 0.421)]
+    events = [recognizer.update((i + 1) * 0.05, p) for i, p in enumerate(samples)]
+    assert events[-1].gesture is DynamicGesture.SWIPE_RIGHT
+    assert not any(events[:-1])

@@ -98,6 +98,24 @@ class DynamicGestureRecognizer:
         self._release_since: float | None = None
 
         self._locked = False
+        self._reacquiring = False
+        self._resume_at: float | None = None
+
+    def _consistent_path(self, first: MotionSample, dx: float, dy: float) -> bool:
+        """Periksa juga arah sebelum titik akhir agar belokan tidak memicu sapuan."""
+        horizontal = abs(dx) > abs(dy)
+        direction = dx if horizontal else dy
+        # Abaikan jitter dekat titik awal sampai sepertiga jarak aktivasi.
+        for sample in self._samples:
+            x, y = sample.x - first.x, sample.y - first.y
+            if max(abs(x), abs(y)) < self.config.min_distance / 3:
+                continue
+            along, across = (x, y) if horizontal else (y, x)
+            if along * direction <= 0 or abs(along) < self.config.axis_ratio * abs(
+                across
+            ):
+                return False
+        return True
 
     def update(
         self,
@@ -120,12 +138,17 @@ class DynamicGestureRecognizer:
                 return None
 
             if gap > self.config.max_gap:
+                self._reacquiring = True
+                self._resume_at = None
                 self._samples.clear()
                 self._release_since = None
 
         self._last_timestamp = timestamp
 
         if position is None:
+            if not release:
+                self._reacquiring = True
+                self._resume_at = None
             self._samples.clear()
 
             if not release:
@@ -159,6 +182,12 @@ class DynamicGestureRecognizer:
             if elapsed < self.config.cooldown:
                 self._samples.clear()
                 return None
+
+        if self._reacquiring:
+            if self._resume_at is None:
+                self._resume_at = timestamp
+            elif timestamp - self._resume_at > self.config.max_duration:
+                self._reacquiring = False
 
         if self._samples:
             previous = self._samples[-1]
@@ -222,6 +251,14 @@ class DynamicGestureRecognizer:
         speed = displacement / duration
 
         if speed < self.config.min_speed:
+            return None
+
+        # Sesudah kehilangan posisi, sebagian awal gerakan bisa terpotong.
+        # Wajibkan arah konsisten sampai tersedia satu jendela lengkap.
+        if self._reacquiring and not self._consistent_path(first, dx, dy):
+            # Kunci sisa lintasan sampai pelepasan sah, termasuk saat jendela bergeser.
+            self._locked = True
+            self._samples.clear()
             return None
 
         event = MotionEvent(

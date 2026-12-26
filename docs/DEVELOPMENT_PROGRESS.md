@@ -170,3 +170,20 @@ Satu proses memilih satu target sebelum gerakan. T memulai percobaan, N menutupn
 ### Verifikasi manual tertunda
 
 Status PASS mengukur kontrak simulasi yang teramati. Jalur fisik, ketepatan arah, konflik jari dan penutupan perangkat memerlukan pengamatan. Percobaan tanpa bukti aktivasi tidak mendapat nilai lulus untuk klik atau kursor.
+
+
+## 8.4 Konflik lintasan setelah tangan hilang
+
+### Data lama dan uji ulang luring
+
+Berkas gesture statis lama memuat POINTING yang pernah dibaca sebagai pinch tengah dan tiga PEACE sebagai pinch manis. Menjalankan pengenal saat ini dengan status perpanjangan jari serta empat jarak yang tersedia menghasilkan 134 kecocokan untuk 134 baris yang memiliki fitur. Ini tidak menguji ulang ekstraksi landmark atau transisi menuju klik. Tidak ada dasar untuk memperbesar toleransi pinch.
+
+Pada CSV dinamis terakhir dengan parameter yang sesuai konfigurasi saat ini, percobaan 19 berlabel DIAGONAL memicu SWIPE_RIGHT. Sesudah kehilangan tangan, rasio sumbu perpindahan awal sekitar 1,74 menjadi 5,33 pada titik akhir. Pemeriksaan titik akhir saja mengizinkan aksi. Pada percobaan 2, tangan hilang di tengah sapuan. Percobaan 10 berisi 89 frame tanpa tangan.
+
+### Pengujian otomatis dan batas temuan
+
+Pengenal memeriksa arah titik antara setelah kehilangan posisi, selama satu jendela pengamatan. Gerakan ambigu dikunci hingga pelepasan. Algoritme mengabaikan jitter di bawah sepertiga jarak aktivasi. Batas izin keselamatan tetap. Putar ulang 115 jejak posisi dan timestamp dengan konfigurasi saat ini memberi 98 kecocokan sebelum dan 99 sesudah perbaikan. Pada 19 jejak terakhir hasil berubah dari 16 menjadi 17 benar. Dua sapuan terlewat tetap belum terdeteksi. Uji ini memakai kembali data diagnosis sehingga tidak mengukur generalisasi pengguna baru. 651 tes otomatis lulus, termasuk arah negatif, kedua sumbu, pelepasan dan jitter.
+
+### Verifikasi tertunda
+
+Ulangi sapuan lurus dan diagonal setelah tangan keluar bidang kamera. Tinjau kesalahan arah dan penolakan yang meningkat di perangkat lambat.
