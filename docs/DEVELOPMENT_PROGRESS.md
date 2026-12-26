@@ -120,3 +120,29 @@ git status
 - Pratinjau mengikuti loop kamera. Saat pembacaan tersendat, pembaruan layar dapat tertunda meskipun watchdog berjalan sendiri. Tombol jeda lokal memerlukan fokus jendela.
 - Ambang jarak, stabilisasi, batas jeda 150 ms dan timeout watchdog 300 ms memerlukan kalibrasi pada perangkat sasaran. Belum ada pengukuran akurasi, FPS atau latensi webcam nyata.
 - Prioritas tahap 8 adalah memvalidasi jalur darurat, mengukur kesalahan aktivasi dan latensi, lalu merancang antarmuka latihan PySide6/QML berdasarkan hasil tersebut.
+
+
+# Tahap 8 ? Evaluasi mesin latihan
+
+## 8.1 Diagnosis sebelum instrumentasi
+
+### Pengamatan pengguna dari artefak lokal
+
+Inventaris awal mencakup tujuh sesi JSON latihan, satu ringkasan otomatis dan 17 CSV dari pengujian komponen. Berkas sumber tetap lokal. Tiga sesi diam, sesi darurat, kursor dan klik mencatat EMERGENCY_STOP. Satu sesi diam seluruhnya DISABLED. Semua laporan latihan mencatat nol aksi, nol penolakan dan manual_verdict null.
+
+| Skenario | Frame | DISABLED | EMERGENCY_STOP | ARMED | Rerata inferensi |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kursor | 1014 | 383 | 631 | 0 | 20,115 ms |
+| Klik | 362 | 65 | 297 | 0 | 19,132 ms |
+
+Pada kedua sesi izin aksi tidak pernah aktif. Mapper memerlukan ARMED dan frame aktivasi netral. Nol penolakan tidak membuktikan bahwa gesture dikenali. JSON versi awal tidak merekam tombol, alasan stop, waktu frame, pose atau batas percobaan. Jumlah frame darurat tidak menunjukkan jumlah kejadian. Label sesi darurat juga tidak membuktikan bahwa hotkey fisik bekerja.
+
+Dua CSV safety_frames terpisah memuat 12.749 frame kamera. Ada 281 baris MANUAL_STOP dan 247 FRAME_TIMEOUT di rangkaian yang juga mencakup EMERGENCY dan FREEZE. Satu jeda mencapai 681,037 ms. Inferensi rata-rata 20,823 ms, p95 23,220 ms dan maksimum 36,752 ms. Alasan tersebut tidak bisa dikaitkan ke sesi JSON kursor atau klik. Dari 140 baris gesture statis, enam berbeda dengan label harapan. Konflik mencakup satu POINTING, dua FIST dan tiga PEACE. Semua perbedaan ini ada di berkas 111237. Lima CSV dinamis mencakup 115 baris dengan 12 SWIPE_DOWN yang menghasilkan NO_SWIPE.
+
+### Pengujian otomatis
+
+FrameReport membawa sumber stop, mode, waktu penyelesaian dan sela tangkap. Pengujian memisahkan kegagalan pintasan, spasi, timeout, tangan hilang dan frame terlambat. Sumber darurat ditahan hingga pemulihan. 638 tes lulus, Ruff dan pip check lulus.
+
+### Verifikasi manual tertunda
+
+Pemicu sesi lama tidak dapat disimpulkan secara retrospektif. Pada sesi baru periksa status registrasi, sumber darurat, status aktivasi dan seleksi tangan sebelum menyimpulkan masalah gesture. Ambang watchdog 300 ms dan jeda 150 ms tetap berlaku.

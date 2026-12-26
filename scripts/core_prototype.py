@@ -127,7 +127,11 @@ def run(
     observe: Callable[[FrameReport], None] | None = None,
 ) -> None:
     engine = CoreEngine()
-    hotkey = EmergencyHotkey(engine.interrupt)
+
+    def stop_from_hotkey() -> None:
+        engine.interrupt("HOTKEY_ERROR" if hotkey.error else "GLOBAL_HOTKEY")
+
+    hotkey = EmergencyHotkey(stop_from_hotkey)
     try:
         with SessionSupervisor(
             Camera(CameraConfig(index=camera)), HandTracker(model), engine
@@ -155,9 +159,17 @@ def run(
                 if engine.dispatcher.fault:
                     lines[5] = "Pemulihan diperlukan | R coba lepaskan tombol"
                 elif engine.halted.is_set():
-                    lines[5] = "Darurat terkunci | R reset, E aktifkan ulang"
+                    lines[5] = (
+                        f"Darurat {report.stop_reason or 'terkunci'} | R reset, E aktifkan ulang"
+                    )
                 elif report.result.safety.state is SafetyState.DISABLED:
                     lines[2] = "Jeda | Tekan E, kepalkan tangan lalu buka telapak"
+                    if report.stop_reason:
+                        lines[2] = f"Jeda: {report.stop_reason} | E untuk mulai ulang"
+                elif report.stop_reason:
+                    lines[5] = (
+                        f"Terhenti: {report.stop_reason} | Periksa status sebelum E"
+                    )
                 if report.intent and report.intent.target:
                     target = report.intent.target
                     pixel = (

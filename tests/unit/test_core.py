@@ -389,3 +389,32 @@ def test_ambiguous_drag_cancels(frames):
     assert report.intent.action is ActionType.DRAG_CANCEL
     assert not frames.engine.dispatcher.mouse.is_dragging
     assert not actions(frames, Gesture.OPEN_PALM, 6)
+
+
+def test_stop_reason_is_latched_until_reset(frames):
+    engine = frames.engine
+    engine.interrupt("HOTKEY_ERROR")
+    engine.emergency()
+    assert frames.frame().stop_reason == "HOTKEY_ERROR"
+    assert engine.recover()
+    assert frames.frame().stop_reason is None
+    engine.emergency()
+    assert frames.frame().stop_reason == "SPACE"
+
+
+def test_watchdog_reason_not_replaced_by_emergency(frames):
+    frames.arm()
+    frames.tick += 10
+    assert frames.engine.halted.wait(1)
+    assert frames.frame().stop_reason == "FRAME_TIMEOUT"
+
+
+def test_measure_disarm_and_gap(frames):
+    frames.arm()
+    assert frames.frame(count=0).stop_reason == "NO_HAND"
+    frames.arm()
+    frames.tick += 3
+    report = frames.frame()
+    assert report.stop_reason == "FRAME_GAP"
+    assert report.frame_gap_ms == pytest.approx(200)
+    assert report.completed_at == frames.tick / 20

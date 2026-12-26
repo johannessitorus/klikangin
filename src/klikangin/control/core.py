@@ -23,6 +23,10 @@ class FrameReport:
     result: PipelineResult
     intent: ActionIntent | None
     simulated: bool
+    stop_reason: str | None = None
+    completed_at: float | None = None
+    mode: ControlMode = ControlMode.POINTER
+    frame_gap_ms: float | None = None
 
 
 class CoreEngine:
@@ -35,6 +39,7 @@ class CoreEngine:
     ) -> None:
         self.clock = clock
         self.halted = Event()
+        self.stop_reason: str | None = None
         self.pipeline = SafetyPipeline(clock=clock, on_trip=self.interrupt)
         self.mapper = GestureActionMapper()
         self.dispatcher = ActionDispatcher(backend, clock)
@@ -58,13 +63,15 @@ class CoreEngine:
         self.session = self.dispatcher.begin(mode)
         self.pipeline.enable()
 
-    def interrupt(self) -> None:
+    def interrupt(self, reason: str = "EXTERNAL_STOP") -> None:
         """Jalur thread lain tidak mengubah pengenal yang sedang memproses frame."""
+        if not self.halted.is_set():
+            self.stop_reason = reason
         self.halted.set()
         self.dispatcher.stop()
 
     def emergency(self) -> None:
-        self.interrupt()
+        self.interrupt("SPACE")
         self.mapper.reset()
         self._armed = False
         self.pipeline.emergency_stop()
@@ -74,6 +81,7 @@ class CoreEngine:
         if not self.dispatcher.recover():
             return False
         self.pipeline.clear_emergency()
+        self.stop_reason = None
         self.halted.clear()
         return self.pipeline.state is SafetyState.DISABLED
 
@@ -91,6 +99,8 @@ class CoreEngine:
             if self.halted.is_set():
                 self.emergency()
             now = frame.captured_at_ns / 1_000_000_000
+            reason = None
+            gap = now - self._previous if self._previous is not None else None
             if (
                 self._armed
                 and self._previous is not None
@@ -99,15 +109,40 @@ class CoreEngine:
                     or self.clock() - now >= 0.15
                 )
             ):
+                reason = (
+                    "FRAME_GAP" if gap > self.mapper.MAX_FRAME_GAP else "STALE_FRAME"
+                )
                 self.pause()
             self._previous = now
             height, width = frame.image.shape[:2]
             result = self.pipeline.process(
                 now, tracking.hands, frame_width=width, frame_height=height
             )
+            if result.safety.state is SafetyState.EMERGENCY_STOP:
+                trip = result.watchdog.reason
+                reason = (
+                    trip.value
+                    if trip and trip.value != "MANUAL_STOP"
+                    else self.stop_reason or "MANUAL_STOP"
+                )
             if self._armed and result.safety.state is not SafetyState.ARMED:
                 self.pause()
-                return FrameReport(tracking, result, None, False)
+                if not reason:
+                    reason = (
+                        result.selection_status.value
+                        if result.selection_status.value != "ACTIVE"
+                        else "SAFETY_DISARMED"
+                    )
+                return FrameReport(
+                    tracking,
+                    result,
+                    None,
+                    False,
+                    reason,
+                    self.clock(),
+                    self.mapper.mode,
+                    gap * 1000 if gap is not None else None,
+                )
             self._armed = result.safety.state is SafetyState.ARMED
             intent = self.mapper.update(now, result)
             sent = False
@@ -120,10 +155,23 @@ class CoreEngine:
             elif intent:
                 sent = self.dispatcher.dispatch(intent, result, session)
                 if not sent:
+                    reason = (
+                        "INPUT_FAULT" if self.dispatcher.fault else "DISPATCH_REJECTED"
+                    )
                     self.pause()
             elif self.dispatcher.mouse.is_dragging and not self.mapper.dragging:
                 self.pause()
-            return FrameReport(tracking, result, intent, sent)
+                reason = "DRAG_ABORTED"
+            return FrameReport(
+                tracking,
+                result,
+                intent,
+                sent,
+                reason or self.stop_reason,
+                self.clock(),
+                self.mapper.mode,
+                gap * 1000 if gap is not None else None,
+            )
         except Exception:
             self.pause()
             raise

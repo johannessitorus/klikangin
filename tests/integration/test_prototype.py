@@ -95,6 +95,7 @@ def test_simulated_preview_loop(monkeypatch):
     )
     monkeypatch.setattr(prototype.cv2, "destroyAllWindows", lambda: None)
     prototype.run(observe=reports.append)
+    assert all(r.stop_reason == "HOTKEY_ERROR" for r in reports)
     assert len(previews) == 4
     assert tuple(previews[0][239, 479]) == (255, 255, 0)
     assert tuple(previews[0][239, 159]) == (0, 0, 0)
