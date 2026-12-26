@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from enum import StrEnum
-from math import hypot, isfinite
+from math import hypot
 from statistics import median
 
 from klikangin.calibration.cursor import Point, PracticeCursor, preview_point
@@ -196,8 +196,7 @@ class GuidedCalibration:
                 not isinstance(pt, Landmark)
                 or not bounded(pt.x, 0, 1)
                 or not bounded(pt.y, 0, 1)
-                or type(pt.z) not in (float, int)
-                or not isfinite(pt.z)
+                or not bounded(pt.z, -1e12, 1e12)
                 for pt in hand.landmarks
             )
         ):

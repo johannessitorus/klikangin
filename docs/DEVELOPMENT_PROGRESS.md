@@ -318,3 +318,8 @@ Profil tersimpan memasok preferensi tangan, orientasi, wilayah dan filter kursor
 ## 9.6 Pratinjau latihan
 
 scripts/calibration_preview.py menampilkan landmark, area masukan, status pengambilan, label tangan dan panel simulasi. Tiga sasaran memerlukan dwell, C mengonfirmasi, S menyimpan, R mengulang dan Q membatalkan. Tidak ada backend input atau kontrol OS. Status interaksi terpisah dari OpenCV. Perangkat tiruan menguji pembatalan dan penutupan, pengukuran webcam tetap ditunda.
+
+
+## 9.7 Regresi otomatis
+
+Uji landmark sintetis mengalir dari lima titik ke tiga sasaran bertahan, penyimpanan di direktori sementara dan CoreEngine nonaktif dengan backend latihan. Regresi juga menguji semua kombinasi rotasi dan cermin pada overlay, transaksi gagal, rollback migrasi, sampel cacat, interupsi dan pembatalan. Kasus nilai kedalaman integer sangat besar sebelumnya menyebabkan OverflowError, kini ditolak sebelum konversi. 803 tes otomatis lokal lulus. Pengukuran manual ditunda.
