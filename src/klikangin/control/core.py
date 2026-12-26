@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from threading import Event
 from time import monotonic
 
+from klikangin.calibration.model import CalibrationProfile
 from klikangin.control.action_mapping import (
     ActionIntent,
     ControlMode,
@@ -39,16 +40,43 @@ class CoreEngine:
         self,
         clock: Callable[[], float] = monotonic,
         backend: PracticeBackend | None = None,
+        *,
+        profile: CalibrationProfile | None = None,
     ) -> None:
         self.clock = clock
         self.halted = Event()
         self.stop_reason: str | None = None
-        self.pipeline = SafetyPipeline(clock=clock, on_trip=self.interrupt)
-        self.mapper = GestureActionMapper()
+        self._profile = profile
+        self.pipeline = SafetyPipeline(
+            clock=clock, on_trip=self.interrupt, profile=profile
+        )
+        self.mapper = GestureActionMapper(profile=profile)
         self.dispatcher = ActionDispatcher(backend, clock)
         self.session = 0
         self._previous: float | None = None
         self._armed = False
+
+    @property
+    def profile(self) -> CalibrationProfile | None:
+        return self._profile
+
+    def apply_profile(self, profile: CalibrationProfile | None) -> None:
+        """Ganti konfigurasi pada thread frame tanpa mempertahankan izin atau riwayat."""
+        self.pause()
+        if (
+            self.halted.is_set()
+            or self.dispatcher.fault
+            or self.pipeline.state is not SafetyState.DISABLED
+        ):
+            raise RuntimeError("Pulihkan sesi sebelum mengganti kalibrasi.")
+        pipeline = SafetyPipeline(
+            clock=self.clock, on_trip=self.interrupt, profile=profile
+        )
+        mapper = GestureActionMapper(self.mapper.mode, profile=profile)
+        self._profile = profile
+        self.pipeline = pipeline
+        self.mapper = mapper
+        self.session = self.dispatcher.generation
 
     def pause(self) -> None:
         self.dispatcher.stop()
@@ -204,6 +232,7 @@ class SessionSupervisor:
         if self.running:
             raise RuntimeError("Sesi sudah berjalan")
         self.engine.pause()
+        self._check_camera()
         try:
             self.camera.open()
             self.tracker.open()
@@ -211,6 +240,11 @@ class SessionSupervisor:
         except BaseException:
             self._close_devices()
             raise
+
+    def _check_camera(self) -> None:
+        profile = self.engine.profile
+        if profile and self.camera.config.index != profile.camera_id:
+            raise ValueError("Ganti perangkat dan buka sesi kamera sesuai profil.")
 
     def _close_devices(self) -> None:
         try:
@@ -230,6 +264,7 @@ class SessionSupervisor:
         if not self.running:
             raise RuntimeError("Kamera belum dibuka")
         try:
+            self._check_camera()
             frame = self.camera.read()
             return frame, self.engine.process(frame, self.tracker)
         except BaseException:

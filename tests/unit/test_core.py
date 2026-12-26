@@ -474,3 +474,118 @@ def test_synthetic_pipeline_to_trial_export(frames, monkeypatch, tmp_path):
     assert float(click["response_ms"]) >= 120
     assert json.loads(loss["stop_reasons"]) == {"NO_HAND": 1}
     assert loss["status"] != "PASS"
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_calibration_cursor_and_new_session(frames, mirror):
+    from klikangin.calibration.cursor import PracticeCursor
+    from klikangin.calibration.model import CalibrationProfile
+    from klikangin.control.cursor_mapping import InputRegion
+    from klikangin.control.dispatcher import PracticeBackend
+
+    engine = frames.engine
+    profile = CalibrationProfile(
+        mirror=mirror,
+        sensitivity=1.6,
+        smoothing=0.09,
+        region=InputRegion(0.22, 0.72, 0.24, 0.82),
+    )
+    engine.apply_profile(profile)
+    assert engine.pipeline.state is SafetyState.DISABLED
+    assert type(engine.dispatcher.backend) is PracticeBackend
+    frames.arm()
+    cursor = PracticeCursor(profile)
+    for _ in range(7):
+        report = frames.frame(Gesture.POINTING)
+        if report.result.stable_gesture is Gesture.POINTING:
+            cursor.update(frames.tick / 20, (0.5, 0.5))
+        assert not report.simulated
+    report = frames.frame(Gesture.POINTING, 0.6)
+    assert report.simulated
+    assert report.intent.target == cursor.update(frames.tick / 20, (0.6, 0.5))
+    old = engine.session
+    engine.apply_profile(profile.revise(mirror=not mirror))
+    assert engine.session != old
+    assert engine.mapper.pointer_status(report.result) == "SESSION_NOT_READY"
+    assert engine.pipeline.state is SafetyState.DISABLED
+    assert not engine.dispatcher.dispatch(report.intent, report.result, old)
+    assert not actions(frames, Gesture.POINTING, 8, x=0.7)
+    frames.arm()
+    assert not actions(frames, Gesture.POINTING, 6, x=0.7)
+
+
+def test_profile_change_releases_owned_drag(frames):
+    from klikangin.calibration.model import CalibrationProfile
+
+    aim(frames)
+    assert actions(frames, Gesture.PINCH_INDEX, 17) == [ActionType.DRAG_START]
+    engine = frames.engine
+    engine.apply_profile(CalibrationProfile())
+    assert not engine.dispatcher.mouse.is_dragging
+    assert engine.dispatcher.mouse.pending_release is None
+    assert not engine.mapper.dragging
+    assert engine.pipeline.state is SafetyState.DISABLED
+    assert not actions(frames, Gesture.OPEN_PALM, 5)
+
+
+def test_cannot_switch_profile_on_pending_input(frames):
+    from klikangin.calibration.model import CalibrationProfile
+
+    aim(frames)
+    assert actions(frames, Gesture.PINCH_INDEX, 17) == [ActionType.DRAG_START]
+    engine = frames.engine
+    engine.dispatcher.backend.counts.extend([0, 1])
+    with pytest.raises(RuntimeError):
+        engine.apply_profile(CalibrationProfile())
+    assert engine.dispatcher.fault and engine.profile is None
+    with pytest.raises(RuntimeError):
+        engine.enable()
+    assert engine.recover()
+    assert engine.pipeline.state is SafetyState.DISABLED
+
+
+def test_profile_dominant_hand_cannot_switch(frames):
+    from dataclasses import replace
+
+    from klikangin.calibration.model import CalibrationProfile
+
+    engine = frames.engine
+    engine.apply_profile(CalibrationProfile(dominant_hand="Left"))
+    engine.enable()
+    assert not actions(frames, Gesture.FIST, 13)
+    assert not actions(frames, Gesture.OPEN_PALM, 5)
+    assert engine.pipeline.state is not SafetyState.ARMED
+    engine.apply_profile(CalibrationProfile(dominant_hand="Right"))
+    frames.arm()
+    previous = frames.track
+
+    def switched(frame):
+        return replace(previous(frame), hands=(make_hand(side="Left"),))
+
+    frames.track = switched
+    assert frames.frame().stop_reason == "WRONG_HAND"
+    assert engine.pipeline.state is SafetyState.DISABLED
+
+
+def test_change_during_emergency_locked(frames):
+    from klikangin.calibration.model import CalibrationProfile
+
+    frames.arm()
+    frames.engine.emergency()
+    with pytest.raises(RuntimeError):
+        frames.engine.apply_profile(CalibrationProfile())
+    assert frames.engine.halted.is_set()
+
+
+def test_profile_camera_must_match():
+    from klikangin.calibration.model import CalibrationProfile
+    from klikangin.vision.camera import CameraConfig
+
+    camera = Device()
+    camera.config = CameraConfig(index=0)
+    session = SessionSupervisor(
+        camera, Device(), CoreEngine(profile=CalibrationProfile(camera_id=1))
+    )
+    with pytest.raises(ValueError):
+        session.start()
+    assert not session.running and session.engine.pipeline.state == SafetyState.DISABLED

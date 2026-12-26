@@ -168,3 +168,19 @@ def test_uppercase_controls_and_locked_state():
         assert not prototype.handle_key(engine, ord("Q"))
     finally:
         engine.pause()
+
+
+def test_load_local_practice_profile(monkeypatch, tmp_path):
+    from klikangin.calibration.model import CalibrationProfile
+    from klikangin.storage.calibration import ProfileStore
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert prototype.practice_profile("active") is None
+    assert not list(tmp_path.iterdir())
+    store = ProfileStore()
+    profile = CalibrationProfile(camera_id=2, dominant_hand="Left")
+    store.create(profile, activate=True)
+    assert prototype.practice_profile("active") == profile
+    store.reset()
+    assert prototype.practice_profile(profile.profile_id) == profile
+    assert prototype.practice_profile("active") == store.active()

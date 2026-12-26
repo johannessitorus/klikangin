@@ -10,7 +10,7 @@ from pathlib import Path
 from time import monotonic
 
 from core_metrics import Metrics, describe
-from core_prototype import MODEL, MODES, run
+from core_prototype import MODEL, MODES, practice_profile, run
 from core_trials import TARGETS, Trial
 
 from klikangin.control.core import FrameReport
@@ -166,7 +166,8 @@ class Summary(Metrics):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", choices=SCENARIOS)
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", type=int)
+    parser.add_argument("--profile", default="active", help="active atau ID profil")
     parser.add_argument("--model", type=Path, default=MODEL)
     parser.add_argument(
         "--target", type=str.upper, help="Pilih satu gesture yang akan diuji"
@@ -175,6 +176,10 @@ def main() -> None:
     targets = [goal.gesture for goal in TARGETS[args.scenario]]
     if args.target and args.target not in targets:
         parser.error("Target yang tersedia: " + ", ".join(targets))
+    profile = practice_profile(args.profile)
+    camera = (
+        args.camera if args.camera is not None else profile.camera_id if profile else 0
+    )
     summary = Summary(args.scenario, args.target)
     print("Latihan lokal | Satu target per percobaan")
     print(SCENARIOS[args.scenario])
@@ -190,9 +195,10 @@ def main() -> None:
     finished = False
     try:
         run(
-            args.camera,
+            camera,
             args.model,
             summary.observe,
+            profile=profile,
             on_key=summary.handle,
             status=summary.status,
         )

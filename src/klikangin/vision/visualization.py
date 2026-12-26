@@ -1,8 +1,12 @@
+from dataclasses import replace
+
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from klikangin.vision.hand_tracker import TrackingResult
+from klikangin.calibration.cursor import orient
+from klikangin.calibration.model import CalibrationProfile, Orientation
+from klikangin.vision.hand_tracker import Landmark, TrackingResult
 
 HAND_CONNECTIONS = (
     (0, 1),
@@ -27,6 +31,35 @@ HAND_CONNECTIONS = (
     (18, 19),
     (19, 20),
 )
+
+
+def preview_image(
+    image: NDArray[np.uint8], tracking: TrackingResult, profile: CalibrationProfile
+) -> NDArray[np.uint8]:
+    """Gambar berorientasi pada salinan. Model menerima frame asli."""
+    rotation = profile.orientation
+    if rotation is Orientation.NORMAL:
+        view = image.copy()
+    else:
+        code = {
+            Orientation.RIGHT: cv2.ROTATE_90_CLOCKWISE,
+            Orientation.INVERTED: cv2.ROTATE_180,
+            Orientation.LEFT: cv2.ROTATE_90_COUNTERCLOCKWISE,
+        }[rotation]
+        view = cv2.rotate(image, code)
+
+        def rotate_point(pt: Landmark) -> Landmark:
+            x, y = orient((pt.x, pt.y), rotation)
+            return Landmark(x, y, pt.z)
+
+        hands = tuple(
+            replace(hand, landmarks=tuple(rotate_point(pt) for pt in hand.landmarks))
+            for hand in tracking.hands
+        )
+        tracking = replace(tracking, hands=hands)
+    if profile.mirror:
+        view = cv2.flip(view, 1)
+    return draw_landmarks(view, tracking, mirrored=profile.mirror)
 
 
 def draw_landmarks(

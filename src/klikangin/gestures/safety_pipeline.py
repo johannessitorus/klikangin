@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from math import isfinite
 from time import monotonic
 
+from klikangin.calibration.cursor import preview_point
+from klikangin.calibration.model import CalibrationProfile
 from klikangin.gestures.active_hand_selector import (
     ActiveHandConfig,
     ActiveHandResult,
@@ -65,16 +67,23 @@ class SafetyPipeline:
         self,
         *,
         preferred_hand: str | None = None,
+        profile: CalibrationProfile | None = None,
         watchdog_config: WatchdogConfig | None = None,
         clock: Callable[[], float] = monotonic,
         on_trip: Callable[[], None] | None = None,
     ) -> None:
         self._clock = clock
 
+        if profile is not None and (
+            not isinstance(profile, CalibrationProfile)
+            or preferred_hand not in (None, profile.dominant_hand)
+        ):
+            raise ValueError("Profil dan pilihan tangan tidak sesuai.")
+        self._profile = profile
         self._selector = ActiveHandSelector(
-            ActiveHandConfig(
-                preferred_hand=preferred_hand,
-            )
+            profile.hand_config
+            if profile
+            else ActiveHandConfig(preferred_hand=preferred_hand)
         )
 
         self._static = StaticGestureRecognizer()
@@ -296,10 +305,24 @@ class SafetyPipeline:
 
         self._last_frame_timestamp = timestamp
 
-        selection = self._selector.update(
-            timestamp,
-            hands,
-        )
+        # Profil eksplisit menolak label tangan yang berubah sejak frame pertama.
+        if (
+            self._profile
+            and len(hands) == 1
+            and (
+                hands[0].handedness != self._profile.dominant_hand
+                or not self._selector.config.min_handedness_score
+                <= hands[0].handedness_score
+                <= 1
+            )
+        ):
+            self._selector.reset()
+            selection = ActiveHandResult(status=SelectionStatus.WRONG_HAND)
+        else:
+            selection = self._selector.update(timestamp, hands)
+        palm = selection.palm_position
+        if self._profile and palm is not None:
+            palm = preview_point(palm, self._profile)
 
         if selection.track_id != self._last_track_id:
             self._stabilizer.reset()
@@ -376,7 +399,7 @@ class SafetyPipeline:
                 x, y = selection.palm_position
 
                 # Menyesuaikan arah dengan preview kamera mirror.
-                position = (1.0 - x, y)
+                position = palm if self._profile else (1.0 - x, y)
 
             motion_event = self._motion.update(
                 timestamp,
@@ -408,6 +431,6 @@ class SafetyPipeline:
             if features
             else None,
             index_tip=features.index_tip if features else None,
-            palm_position=selection.palm_position,
+            palm_position=palm if selection.hand is not None else None,
             distance=distance,
         )

@@ -10,13 +10,15 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from klikangin.calibration.model import CalibrationProfile
 from klikangin.control.action_mapping import ControlMode
 from klikangin.control.core import CoreEngine, FrameReport, SessionSupervisor
 from klikangin.gestures.safety_controller import SafetyState
 from klikangin.platform.windows.hotkey import EmergencyHotkey
+from klikangin.storage.calibration import ProfileStore, profile_path
 from klikangin.vision.camera import Camera, CameraConfig
 from klikangin.vision.hand_tracker import HandTracker
-from klikangin.vision.visualization import draw_landmarks
+from klikangin.vision.visualization import preview_image
 
 MODEL = (
     Path(__file__).resolve().parents[1]
@@ -181,15 +183,27 @@ def handle_key(engine: CoreEngine, key: int) -> bool:
     return True
 
 
+def practice_profile(choice: str | None) -> CalibrationProfile | None:
+    """Gunakan pilihan lokal setelah ada kalibrasi. Tanpa profil, pertahankan latihan lama."""
+    if choice is None:
+        return None
+    if choice == "active" and not profile_path().exists():
+        return None
+    store = ProfileStore()
+    return store.active() if choice == "active" else store.read(choice)
+
+
 def run(
     camera: int = 0,
     model: Path = MODEL,
     observe: Callable[[FrameReport], None] | None = None,
     *,
+    profile: CalibrationProfile | None = None,
     on_key: Callable[[int], None] | None = None,
     status: Callable[[], str] | None = None,
 ) -> None:
-    engine = CoreEngine()
+    engine = CoreEngine(profile=profile)
+    view_profile = profile or CalibrationProfile(camera_id=camera)
 
     def stop_from_hotkey() -> None:
         engine.interrupt("HOTKEY_ERROR" if hotkey.error else "GLOBAL_HOTKEY")
@@ -216,8 +230,7 @@ def run(
                     fps = samples / (now - start)
                     samples = 0
                     start = now
-                image = cv2.flip(frame.image, 1)
-                draw_landmarks(image, report.tracking, mirrored=True)
+                image = preview_image(frame.image, report.tracking, view_profile)
                 lines = diagnostics(report, fps, engine.mapper.mode, hotkey.registered)
                 if engine.dispatcher.fault:
                     lines[5] = "Pemulihan diperlukan | R coba lepaskan tombol"
@@ -271,7 +284,18 @@ def run(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", type=int)
+    parser.add_argument(
+        "--profile", default="active", help="active atau ID profil lokal"
+    )
     parser.add_argument("--model", type=Path, default=MODEL)
     options = parser.parse_args()
-    run(options.camera, options.model)
+    configured = practice_profile(options.profile)
+    index = (
+        options.camera
+        if options.camera is not None
+        else configured.camera_id
+        if configured
+        else 0
+    )
+    run(index, options.model, profile=configured)

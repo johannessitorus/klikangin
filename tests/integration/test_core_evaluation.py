@@ -10,6 +10,11 @@ from klikangin.control.core import CoreEngine, FrameReport
 from klikangin.vision.hand_tracker import TrackingResult
 
 
+@pytest.fixture(autouse=True)
+def isolated_calibration(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+
+
 def test_session_without_marked_attempt(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
     import core_evaluation as evaluation
@@ -247,7 +252,7 @@ def test_export_interrupted_session(evaluation, tmp_path, monkeypatch):
     monkeypatch.setattr(evaluation, "OUTPUT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["core_evaluation.py", "klik"])
 
-    def broken(camera, model, observe, *, on_key, status):
+    def broken(camera, model, observe, *, on_key, status, profile=None):
         on_key(ord("t"))
         assert "PINCH_INDEX" in status()
         observe(sample(1))
@@ -311,7 +316,7 @@ def test_capture_failure_without_next_frame(
     monkeypatch.setattr(sys, "argv", ["core_evaluation.py", scenario])
     fault = evaluation.CameraError if scenario == "kamera" else evaluation.TrackingError
 
-    def fail(camera, model, observe, *, on_key, status):
+    def fail(camera, model, observe, *, on_key, status, profile=None):
         on_key(ord("T"))
         on_key(ord("E"))
         observe(sample(1))

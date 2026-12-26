@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
 
+from klikangin.calibration.cursor import ProfileMapper
+from klikangin.calibration.model import CalibrationProfile
 from klikangin.control.cursor_mapping import CursorMapper, CursorPosition
 from klikangin.control.cursor_smoothing import CursorSmoother
 from klikangin.control.scroll_controller import ScrollController
@@ -99,10 +101,13 @@ class GestureActionMapper:
     def __init__(
         self,
         mode: ControlMode = ControlMode.POINTER,
+        *,
+        profile: CalibrationProfile | None = None,
     ) -> None:
         if not isinstance(mode, ControlMode):
             raise ValueError("Control mode tidak valid.")
 
+        self._profile = profile
         self._mode = mode
         self.reset()
 
@@ -124,9 +129,10 @@ class GestureActionMapper:
         self._finger: Gesture | None = None
         self._pressed_at: float | None = None
         self._drag_origin: CursorPosition | None = None
-        self._drag_filter = CursorSmoother()
-        self._cursor = CursorMapper()
-        self._smooth = CursorSmoother()
+        config = self._profile.smoothing_config if self._profile else None
+        self._drag_filter = CursorSmoother(config)
+        self._cursor = ProfileMapper(self._profile) if self._profile else CursorMapper()
+        self._smooth = CursorSmoother(config)
         self._scroll = ScrollController()
         self._track_id: int | None = None
         self._last_timestamp: float | None = None

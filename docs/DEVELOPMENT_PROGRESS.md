@@ -308,3 +308,8 @@ Kurva sensitivitas 0,5 sampai 2,0 mempertahankan titik tengah dan tepi. Konstant
 ## 9.4 Penyimpanan SQLite
 
 Profil dan pilihan aktif memakai transaksi SQLite, migrasi basis data 1 ke 2 dan validasi profil saat pemuatan. Profil default terlindungi. Pemulihan eksplisit mengarantina data rusak, versi lebih baru ditolak. Database pengguna berada di LOCALAPPDATA/KlikAngin. Pengujian memakai tmp_path, tanpa menulis database pengguna.
+
+
+## 9.5 Integrasi sesi latihan
+
+Profil tersimpan memasok preferensi tangan, orientasi, wilayah dan filter kursor serta seret. Profil eksplisit menolak perubahan label tangan. Perubahan profil menutup izin, melepas seret melalui dispatcher dan mengganti seluruh pengenal beserta history. Sesi baru wajib melalui aktivasi penuh. Kamera berbeda memerlukan pembukaan baru. Tanpa basis data, jalur latihan sebelumnya tetap tersedia. Tes sintetis memeriksa kedua arah, identitas, penghentian saat seret dan kegagalan pemulihan. Input Windows tetap terkunci.
