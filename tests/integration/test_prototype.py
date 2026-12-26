@@ -44,7 +44,12 @@ def test_simulated_preview_loop(monkeypatch):
     import numpy as np
 
     from klikangin.vision.camera import CameraFrame
+    from klikangin.vision.hand_tracker import HandObservation, Landmark
 
+    hand = HandObservation(
+        tuple(Landmark(0.25, 0.5, 0.0) for _ in range(21)), "Right", 0.95
+    )
+    previews = []
     closed = []
     reports = []
     keys = iter("e2eq")
@@ -61,7 +66,7 @@ def test_simulated_preview_loop(monkeypatch):
             )
 
         def track(self, frame):
-            return TrackingResult(frame.frame_id, frame.captured_at_ns, (), 1.2)
+            return TrackingResult(frame.frame_id, frame.captured_at_ns, (hand,), 1.2)
 
         def close(self):
             closed.append(self)
@@ -85,11 +90,47 @@ def test_simulated_preview_loop(monkeypatch):
     monkeypatch.setattr(prototype, "HandTracker", lambda path: MockDevice())
     monkeypatch.setattr(prototype.cv2, "waitKey", lambda _: ord(next(keys)))
     monkeypatch.setattr(prototype.cv2, "getWindowProperty", lambda *_: 1)
-    monkeypatch.setattr(prototype.cv2, "imshow", lambda *_: None)
+    monkeypatch.setattr(
+        prototype.cv2, "imshow", lambda title, image: previews.append(image)
+    )
     monkeypatch.setattr(prototype.cv2, "destroyAllWindows", lambda: None)
     prototype.run(observe=reports.append)
+    assert len(previews) == 4
+    assert tuple(previews[0][239, 479]) == (255, 255, 0)
+    assert tuple(previews[0][239, 159]) == (0, 0, 0)
     assert len(closed) == 3 and len(reports) == 4
     assert all(
         not r.simulated and r.result.safety.state is SafetyState.EMERGENCY_STOP
         for r in reports
+    )
+
+
+def test_diagnostic_panel(monkeypatch):
+    from unittest.mock import Mock
+
+    import numpy as np
+
+    frame = np.full((240, 320, 3), 200, dtype=np.uint8)
+    lines = ["Latihan", "Pelacakan", "Pose", "ARMED", "Terakhir MOVE " * 5]
+    renderer = Mock(wraps=prototype.cv2.putText)
+    monkeypatch.setattr(prototype.cv2, "putText", renderer)
+    image = prototype.draw_panel(frame, lines, SafetyState.ARMED)
+    assert renderer.call_count == len(lines)
+    offset = (image.shape[1] - frame.shape[1]) // 2
+    np.testing.assert_array_equal(image[:240, offset : offset + 320], frame)
+    assert tuple(image[-1, 0]) == prototype.BACKGROUND
+    previous = 240
+    for call, line in zip(renderer.call_args_list, lines, strict=True):
+        _, label, (x, y), font, scale, color, thickness, _ = call.args
+        (width, height), baseline = prototype.cv2.getTextSize(
+            label, font, scale, thickness
+        )
+        assert label == line and color == (255, 255, 255)
+        assert y - height > previous and x + width < image.shape[1]
+        previous = y + baseline
+    assert previous < image.shape[0]
+    assert set(prototype.STATE_COLORS) == set(SafetyState)
+    assert (
+        prototype.STATE_COLORS[SafetyState.ARMED]
+        != prototype.STATE_COLORS[SafetyState.EMERGENCY_STOP]
     )

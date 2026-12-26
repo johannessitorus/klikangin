@@ -6,6 +6,8 @@ from pathlib import Path
 from time import monotonic
 
 import cv2
+import numpy as np
+from numpy.typing import NDArray
 
 from klikangin.control.action_mapping import ControlMode
 from klikangin.control.core import CoreEngine, FrameReport, SessionSupervisor
@@ -13,6 +15,7 @@ from klikangin.gestures.safety_controller import SafetyState
 from klikangin.platform.windows.hotkey import EmergencyHotkey
 from klikangin.vision.camera import Camera, CameraConfig
 from klikangin.vision.hand_tracker import HandTracker
+from klikangin.vision.visualization import draw_landmarks
 
 MODEL = (
     Path(__file__).resolve().parents[1]
@@ -24,6 +27,58 @@ MODES = {
     ord("2"): ControlMode.PRESENTATION,
     ord("3"): ControlMode.MEDIA,
 }
+
+STATE_COLORS = {
+    SafetyState.DISABLED: (155, 155, 155),
+    SafetyState.WAITING_FOR_HAND: (255, 185, 90),
+    SafetyState.WAITING_FOR_ARM: (255, 185, 90),
+    SafetyState.ARMING: (0, 195, 255),
+    SafetyState.WAITING_FOR_RELEASE: (0, 195, 255),
+    SafetyState.ARMED: (115, 225, 75),
+    SafetyState.EMERGENCY_STOP: (75, 75, 255),
+}
+FONT = cv2.FONT_HERSHEY_SIMPLEX
+FONT_SCALE = 0.57
+ROW_HEIGHT = 29
+PADDING = 16
+BACKGROUND = (28, 23, 20)
+
+
+def draw_panel(
+    image: NDArray[np.uint8], lines: list[str], state: SafetyState
+) -> NDArray[np.uint8]:
+    """Letakkan teks di bawah video supaya tangan tetap terlihat seluruhnya."""
+    height, width = image.shape[:2]
+    left = PADDING + 16
+    longest = max(cv2.getTextSize(line, FONT, FONT_SCALE, 1)[0][0] for line in lines)
+    extra = max(640, longest + left + PADDING, width) - width
+    panel_height = 2 * PADDING + ROW_HEIGHT * len(lines)
+    canvas = cv2.copyMakeBorder(
+        image,
+        0,
+        panel_height,
+        extra // 2,
+        extra - extra // 2,
+        cv2.BORDER_CONSTANT,
+        value=BACKGROUND,
+    )
+    for index, line in enumerate(lines):
+        center = height + PADDING + index * ROW_HEIGHT + ROW_HEIGHT // 2
+        if index == 3:
+            cv2.circle(
+                canvas, (PADDING, center), 6, STATE_COLORS[state], -1, cv2.LINE_AA
+            )
+        cv2.putText(
+            canvas,
+            line,
+            (left, center + 6),
+            FONT,
+            FONT_SCALE,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
+    return canvas
 
 
 def diagnostics(
@@ -95,6 +150,7 @@ def run(
                     samples = 0
                     start = now
                 image = cv2.flip(frame.image, 1)
+                draw_landmarks(image, report.tracking, mirrored=True)
                 lines = diagnostics(report, fps, engine.mapper.mode, hotkey.registered)
                 if engine.dispatcher.fault:
                     lines[5] = "Pemulihan diperlukan | R coba lepaskan tombol"
@@ -114,21 +170,12 @@ def run(
                     until = now + 0.5
                 elif now < until:
                     lines[4] = "Terakhir " + last_action
-                for n, line in enumerate(lines):
-                    point = (9, 22 + n * 23)
-                    cv2.putText(
-                        image, line, point, cv2.FONT_HERSHEY_SIMPLEX, 0.49, (0, 0, 0), 3
-                    )
-                    cv2.putText(
-                        image,
-                        line,
-                        point,
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.49,
-                        (255, 255, 255),
-                        1,
-                    )
-                cv2.imshow(TITLE, image)
+                state = (
+                    SafetyState.EMERGENCY_STOP
+                    if engine.halted.is_set() or engine.dispatcher.fault
+                    else report.result.safety.state
+                )
+                cv2.imshow(TITLE, draw_panel(image, lines, state))
                 if (
                     not handle_key(engine, cv2.waitKey(1) & 255)
                     or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1
