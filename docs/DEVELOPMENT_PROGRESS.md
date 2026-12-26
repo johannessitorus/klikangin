@@ -313,3 +313,8 @@ Profil dan pilihan aktif memakai transaksi SQLite, migrasi basis data 1 ke 2 dan
 ## 9.5 Integrasi sesi latihan
 
 Profil tersimpan memasok preferensi tangan, orientasi, wilayah dan filter kursor serta seret. Profil eksplisit menolak perubahan label tangan. Perubahan profil menutup izin, melepas seret melalui dispatcher dan mengganti seluruh pengenal beserta history. Sesi baru wajib melalui aktivasi penuh. Kamera berbeda memerlukan pembukaan baru. Tanpa basis data, jalur latihan sebelumnya tetap tersedia. Tes sintetis memeriksa kedua arah, identitas, penghentian saat seret dan kegagalan pemulihan. Input Windows tetap terkunci.
+
+
+## 9.6 Pratinjau latihan
+
+scripts/calibration_preview.py menampilkan landmark, area masukan, status pengambilan, label tangan dan panel simulasi. Tiga sasaran memerlukan dwell, C mengonfirmasi, S menyimpan, R mengulang dan Q membatalkan. Tidak ada backend input atau kontrol OS. Status interaksi terpisah dari OpenCV. Perangkat tiruan menguji pembatalan dan penutupan, pengukuran webcam tetap ditunda.
