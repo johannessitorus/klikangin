@@ -1,5 +1,7 @@
+import csv
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,7 +10,7 @@ from klikangin.control.core import CoreEngine, FrameReport
 from klikangin.vision.hand_tracker import TrackingResult
 
 
-def test_aggregate_only(tmp_path, monkeypatch):
+def test_session_without_marked_attempt(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
     import core_evaluation as evaluation
 
@@ -46,7 +48,8 @@ def test_aggregate_only(tmp_path, monkeypatch):
         "safety_frames": {"DISABLED": 1},
         "manual_verdict": None,
     }
-    assert list(tmp_path.iterdir()) == [path]
+    assert set(tmp_path.iterdir()) == {path, path.with_suffix(".csv")}
+    assert result["trials"] == 0 and result["successful"] == 0
     with pytest.raises(ValueError):
         totals.save("../invalid", True, tmp_path)
 
@@ -58,7 +61,7 @@ def test_evaluation_uses_simulator(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["core_evaluation.py", "klik"])
     monkeypatch.setattr(evaluation, "OUTPUT", tmp_path)
 
-    def simulate(camera, model, observe):
+    def simulate(camera, model, observe, **kwargs):
         engine = CoreEngine()
         observe(
             FrameReport(
@@ -129,3 +132,139 @@ def test_invalid_interval_and_no_hand(monkeypatch):
         assert "INVALID_TIMESTAMP" in totals.selection
     finally:
         engine.pause()
+
+
+@pytest.fixture
+def evaluation(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import core_evaluation
+
+    return core_evaluation
+
+
+def sample(index, action=None, simulated=True):
+    from klikangin.control.action_mapping import ActionIntent, ActionType, ControlMode
+    from klikangin.gestures.safety_controller import SafetyState
+    from klikangin.gestures.static_recognizer import Gesture
+
+    base = CoreEngine().pipeline.disable()
+    result = replace(
+        base,
+        safety=replace(
+            base.safety,
+            state=SafetyState.ARMED,
+            track_id=1,
+            can_start_action=True,
+            cancel_required=False,
+        ),
+        raw_gesture=Gesture.PINCH_INDEX,
+        stable_gesture=Gesture.PINCH_INDEX,
+    )
+    stamp = index * 0.05
+    intent = (
+        ActionIntent(ActionType(action), ControlMode.POINTER, stamp, 1)
+        if action
+        else None
+    )
+    return FrameReport(
+        TrackingResult(index, index * 50000000, (), 5.0),
+        result,
+        intent,
+        bool(intent and simulated),
+        completed_at=stamp + 0.02,
+    )
+
+
+def test_trial_boundaries_and_csv(evaluation, tmp_path):
+    totals = evaluation.Summary("klik", clock=lambda: 0.0)
+    totals.observe(sample(1, "MOVE"))
+    for keys in [["LEFT_CLICK"], ["RIGHT_CLICK"], ["LEFT_CLICK", "LEFT_CLICK"], []]:
+        totals.handle(ord("t"))
+        totals.handle(ord("T"))
+        for action in keys:
+            totals.observe(sample(totals.frames + 1, action))
+        totals.handle(ord("N"))
+    totals.handle(ord("t"))
+    totals.observe(sample(6))
+    totals.handle(ord("n"))
+    totals.handle(ord("t"))
+    path = totals.save("klik", True, tmp_path)
+    data = json.loads(path.read_text())
+    assert data["successful"] == 1 and data["failed"] == 3 and data["unscored"] == 2
+    assert data["actions_outside_trials"] == {"MOVE": 1}
+    assert data["duplicates"] == 1 and data["false_activations"] == 1
+    with path.with_suffix(".csv").open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["status"] for r in rows] == [
+        "PASS",
+        "UNEXPECTED_ACTION",
+        "DUPLICATE",
+        "INCOMPLETE",
+        "ACTION_MISMATCH",
+        "INCOMPLETE",
+    ]
+    assert rows[0]["expected_gesture"] == "PINCH_INDEX"
+    assert json.loads(rows[0]["actual_gesture"]) == ["PINCH_INDEX"]
+    assert float(rows[0]["response_ms"]) == 120.0
+    assert json.loads(rows[0]["capture_to_action_ms"])["mean"] == 20.0
+    assert rows[1]["response_ms"] == ""
+    assert all(
+        not any(word in col for word in ("image", "landmark", "face", "pixels"))
+        for col in rows[0]
+    )
+
+
+@pytest.mark.parametrize("scenario,action", [("kursor", "MOVE"), ("gulir", "SCROLL")])
+def test_continuous_not_duplicate(evaluation, scenario, action):
+    totals = evaluation.Summary(scenario, clock=lambda: 0.0)
+    totals.handle(ord("t"))
+    for i in range(1, 10):
+        totals.observe(sample(i, action))
+    totals.handle(ord("n"))
+    assert totals.rows[0]["status"] == "PASS"
+    assert not totals.rows[0]["duplicates"]
+
+
+def test_no_permission_and_rejection(evaluation, tmp_path):
+    totals = evaluation.Summary("klik", "PINCH_MIDDLE")
+    totals.handle(ord("t"))
+    report = sample(1)
+    totals.observe(replace(report, result=CoreEngine().pipeline.disable()))
+    totals.handle(ord("n"))
+    totals.handle(ord("t"))
+    totals.observe(sample(2, "RIGHT_CLICK", False))
+    totals.handle(ord("n"))
+    assert [r["status"] for r in totals.rows] == ["NOT_ARMED", "DISPATCH_FAILURE"]
+    assert not totals.actions
+    assert totals.rows[0]["expected_actions"] == ("RIGHT_CLICK",)
+    with pytest.raises(ValueError):
+        evaluation.Summary("klik", "PEACE")
+    with pytest.raises(ValueError):
+        totals.save("media", True, tmp_path)
+
+
+def test_export_interrupted_session(evaluation, tmp_path, monkeypatch):
+    monkeypatch.setattr(evaluation, "OUTPUT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["core_evaluation.py", "klik"])
+
+    def broken(camera, model, observe, *, on_key, status):
+        on_key(ord("t"))
+        assert "PINCH_INDEX" in status()
+        observe(sample(1))
+        raise OSError("Informasi pribadi tidak boleh masuk laporan")
+
+    monkeypatch.setattr(evaluation, "run", broken)
+    with pytest.raises(OSError):
+        evaluation.main()
+    data = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert data["error"] == "OSError" and not data["normal_exit"]
+    assert data["unscored"] == 1
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_reject_only_drag_start(evaluation):
+    summary = evaluation.Summary("seret", clock=lambda: 0.0)
+    summary.handle(ord("t"))
+    summary.observe(replace(sample(1, "DRAG_START"), dragging=True))
+    summary.handle(ord("n"))
+    assert summary.rows[0]["status"] == "ACTION_MISMATCH"

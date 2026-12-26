@@ -125,6 +125,9 @@ def run(
     camera: int = 0,
     model: Path = MODEL,
     observe: Callable[[FrameReport], None] | None = None,
+    *,
+    on_key: Callable[[int], None] | None = None,
+    status: Callable[[], str] | None = None,
 ) -> None:
     engine = CoreEngine()
 
@@ -187,9 +190,14 @@ def run(
                     if engine.halted.is_set() or engine.dispatcher.fault
                     else report.result.safety.state
                 )
+                if status:
+                    lines.append(status())
                 cv2.imshow(TITLE, draw_panel(image, lines, state))
+                key = cv2.waitKey(1) & 255
+                if on_key:
+                    on_key(key)
                 if (
-                    not handle_key(engine, cv2.waitKey(1) & 255)
+                    not handle_key(engine, key)
                     or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1
                 ):
                     break

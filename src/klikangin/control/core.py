@@ -27,6 +27,8 @@ class FrameReport:
     completed_at: float | None = None
     mode: ControlMode = ControlMode.POINTER
     frame_gap_ms: float | None = None
+    dragging: bool = False
+    release_pending: bool = False
 
 
 class CoreEngine:
@@ -142,6 +144,11 @@ class CoreEngine:
                     self.clock(),
                     self.mapper.mode,
                     gap * 1000 if gap is not None else None,
+                    self.dispatcher.mouse.is_dragging,
+                    bool(
+                        self.dispatcher.mouse.pending_release
+                        or self.dispatcher.keyboard.pending_release
+                    ),
                 )
             self._armed = result.safety.state is SafetyState.ARMED
             intent = self.mapper.update(now, result)
@@ -171,6 +178,11 @@ class CoreEngine:
                 self.clock(),
                 self.mapper.mode,
                 gap * 1000 if gap is not None else None,
+                self.dispatcher.mouse.is_dragging,
+                bool(
+                    self.dispatcher.mouse.pending_release
+                    or self.dispatcher.keyboard.pending_release
+                ),
             )
         except Exception:
             self.pause()

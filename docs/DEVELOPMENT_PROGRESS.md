@@ -157,3 +157,16 @@ Pemicu sesi lama tidak dapat disimpulkan secara retrospektif. Pada sesi baru per
 ### Observasi dan verifikasi perangkat
 
 Status mentah, stabil, seleksi, mode, izin, jalur aktivasi dan penyebab penghentian dilaporkan terpisah. Seleksi kosong saat controller dinonaktifkan tidak dihitung sebagai kehilangan tangan. Angka ini belum diukur pada kamera pengguna dengan versi baru.
+
+
+## 8.3 Percobaan bertanda dan berkas hasil
+
+Satu proses memilih satu target sebelum gerakan. T memulai percobaan, N menutupnya. Ulangi T dan N untuk percobaan berikutnya. Q saat percobaan masih terbuka menghasilkan INCOMPLETE. JSON skema 2 menghubungkan satu sesi dengan CSV satu baris per upaya. Sesi tanpa T mencatat nol upaya. Hasil manual tetap kosong sampai ditinjau. Bingkai, landmark, koordinat, label perangkat dan isi pesan galat tidak ditulis.
+
+### Pengujian otomatis
+
+646 tes lulus. Regresi mencakup percobaan kosong, duplikat klik, gerakan berkelanjutan, target salah, sesi terputus, aksi ditolak dan percobaan tanpa izin. Respons dihitung dari penekanan T sampai aksi target pertama selesai disimulasikan. Durasi ini mencakup waktu penguji memulai gerakan. Pengukuran waktu sejak tangkap frame pemicu dilaporkan terpisah.
+
+### Verifikasi manual tertunda
+
+Status PASS mengukur kontrak simulasi yang teramati. Jalur fisik, ketepatan arah, konflik jari dan penutupan perangkat memerlukan pengamatan. Percobaan tanpa bukti aktivasi tidak mendapat nilai lulus untuk klik atau kursor.
