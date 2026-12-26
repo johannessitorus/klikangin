@@ -63,6 +63,7 @@ class Trial(Metrics):
         self.first_response: float | None = None
         self.first_action_ms: float | None = None
         self.sequence: list[str] = []
+        self.failure: str | None = None
         self.last_dragging = False
         self.activated_before = False
         self.unsafe_release = False
@@ -81,6 +82,7 @@ class Trial(Metrics):
             if r.motion_event:
                 self.recognized.append(r.motion_event.gesture.value)
         self.active_hands += int(bool(report.tracking.hands))
+        was_dragging = self.last_dragging
         self.last_dragging = report.dragging
         self.unsafe_release |= report.release_pending
         if self.trigger_seen and self.is_armed:
@@ -88,11 +90,13 @@ class Trial(Metrics):
         if (
             self.scenario == "mode"
             and report.mode is ControlMode.PRESENTATION
+            and was_dragging
             and "DRAG_START" in self.actions
         ):
             self.trigger_seen = True
         if (
             self.scenario == "hilang"
+            and was_dragging
             and "DRAG_START" in self.actions
             and report.stop_reason in ("NO_HAND", "TRACK_LOST")
         ):
@@ -105,6 +109,7 @@ class Trial(Metrics):
             self.trigger_seen = True
         if (
             self.scenario == "darurat"
+            and was_dragging
             and "DRAG_START" in self.actions
             and report.stop_reason == "GLOBAL_HOTKEY"
             and r.safety.state is SafetyState.EMERGENCY_STOP
@@ -121,6 +126,7 @@ class Trial(Metrics):
         if action not in self.goal.actions and not (
             action in ("DRAG_MOVE", "DRAG_CANCEL")
             and self.scenario in CONDITIONS
+            and was_dragging
             and "DRAG_START" in self.actions
         ):
             self.false_actions += 1
@@ -147,7 +153,9 @@ class Trial(Metrics):
             return "DUPLICATE"
         if self.rejected or self.unsafe_release:
             return "DISPATCH_FAILURE"
-        if self.trips and self.scenario != "darurat":
+        if self.trips and (
+            self.scenario != "darurat" or self.trips != {"GLOBAL_HOTKEY": 1}
+        ):
             return "EMERGENCY_STOP"
         if self.scenario == "diam":
             if self.activations or self.states["DISABLED"] != self.frames:
@@ -176,7 +184,12 @@ class Trial(Metrics):
             ):
                 return "STOP_NOT_CONFIRMED"
             return "PASS"
-        if self.stops or not self.is_armed or self.activations != 1:
+        if (
+            self.stops
+            or not self.is_armed
+            or self.activations != 1
+            or self.invalid_intervals
+        ):
             return "DISARMED"
         if self.scenario == "konflik":
             return (
@@ -207,5 +220,6 @@ class Trial(Metrics):
             "last_dragging": self.last_dragging,
             "pending_release": self.unsafe_release,
             "trigger_seen": self.trigger_seen,
+            "error": self.failure,
             **self.metrics(),
         }

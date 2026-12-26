@@ -202,3 +202,16 @@ Dengan gambar kosong 640 x 480 dan delapan baris diagnostik tetap, lima pengulan
 ### Verifikasi tertunda
 
 Manfaat cache bergantung pada jumlah baris yang berubah. Ukur FPS, waktu inferensi dan latensi selama gerakan nyata secara terpisah. Uji aktivasi saat fokus aplikasi berpindah serta pelepasan pada pinch yang berdekatan.
+
+
+## 8.6 Regresi lintas modul dan kualitas hasil
+
+### Bukti otomatis
+
+Simulasi pengamatan berurutan melewati stabilisasi, izin, mapper, pengiriman latihan, batas T dan N, ekspor CSV dan pembacaan kembali JSON. Pengujian memisahkan gerak persiapan di luar percobaan, satu klik kiri dan kegagalan berikutnya karena tangan hilang. Data sintetis ini hanya berada di direktori sementara pengujian.
+
+Sumber pintasan global hanya bisa memenuhi pemicu darurat jika seret masih aktif pada frame sebelumnya, penghentian benar-benar terkunci dan tidak ada pelepasan tertunda. Penghentian lokal dan timeout diuji sebagai kontrol negatif. Galat kamera dan pelacakan saat tidak ada frame berikutnya diteruskan ke kedua berkas tanpa isi pesan dari perangkat. Kontrol yang dipakai dicatat per jendela percobaan. 661 tes lulus di lingkungan lokal.
+
+### Pengamatan pengguna dan uji manual
+
+Belum ada pengamatan pengguna baru setelah instrumentasi. Data perangkat terdahulu dibahas pada bagian 8.1 dan 8.4. Uji cabut kamera dan pintasan lintas fokus membutuhkan perangkat nyata. Tidak ada kesimpulan tentang waktu pengiriman input Windows fisik.

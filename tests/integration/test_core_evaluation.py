@@ -299,3 +299,68 @@ def test_explain_no_actions_without_activation(evaluation):
         assert attempt["response_ms"] is None
     finally:
         engine.pause()
+
+
+@pytest.mark.parametrize(
+    "scenario,source", [("kamera", "CAMERA_ERROR"), ("kursor", "TRACKING_ERROR")]
+)
+def test_capture_failure_without_next_frame(
+    evaluation, monkeypatch, tmp_path, scenario, source
+):
+    monkeypatch.setattr(evaluation, "OUTPUT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["core_evaluation.py", scenario])
+    fault = evaluation.CameraError if scenario == "kamera" else evaluation.TrackingError
+
+    def fail(camera, model, observe, *, on_key, status):
+        on_key(ord("T"))
+        on_key(ord("E"))
+        observe(sample(1))
+        raise fault("Tidak boleh ada informasi perangkat")
+
+    monkeypatch.setattr(evaluation, "run", fail)
+    with pytest.raises(fault):
+        evaluation.main()
+    summary = json.loads(next(tmp_path.glob("*.json")).read_text())
+    assert summary["stop_reasons"] == {source: 1}
+    assert summary["successful"] == 0 and summary["unscored"] == 1
+    with next(tmp_path.glob("*.csv")).open(newline="") as f:
+        trial = next(csv.DictReader(f))
+    assert trial["error"] == source and json.loads(trial["controls"]) == {"E": 1}
+    assert json.loads(trial["stop_reasons"]) == {source: 1}
+
+
+def test_multiple_actions_by_type_and_camera_intervals(evaluation):
+    counts = evaluation.Summary("klik", clock=lambda: 0.0)
+    counts.handle(ord("t"))
+    counts.observe(sample(1, "LEFT_CLICK"))
+    counts.observe(replace(sample(2, "RIGHT_CLICK"), completed_at=0.132))
+    counts.observe(replace(sample(3), stop_reason="NO_HAND"))
+    counts.handle(ord("n"))
+    row = counts.rows[0]
+    assert row["action_latency_ms"]["LEFT_CLICK"]["mean"] == 20.0
+    assert row["action_latency_ms"]["RIGHT_CLICK"]["mean"] == 32.0
+    assert row["capture_to_action_ms"]["p95"] == 32.0
+    assert row["stop_events"][0]["gap_ms"] == 50.0
+    assert row["stop_events"][0]["offset_ms"] == 100.0
+    assert row["stop_events"][0]["frame"] == 3
+    assert row["stop_events"][0]["source"] == "NO_HAND"
+
+
+@pytest.mark.parametrize(
+    "reason,ok", [("GLOBAL_HOTKEY", True), ("SPACE", False), ("FRAME_TIMEOUT", False)]
+)
+def test_emergency_requires_matching_source_and_release(evaluation, reason, ok):
+    engine = CoreEngine()
+    try:
+        totals = evaluation.Summary("darurat", clock=lambda: 0.0)
+        totals.handle(ord("t"))
+        totals.observe(replace(sample(1, "DRAG_START"), dragging=True))
+        totals.observe(
+            replace(
+                sample(2), result=engine.pipeline.emergency_stop(), stop_reason=reason
+            )
+        )
+        totals.handle(ord("n"))
+        assert (totals.rows[0]["status"] == "PASS") == ok
+    finally:
+        engine.pause()

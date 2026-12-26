@@ -437,3 +437,40 @@ def test_pointer_readiness_explains_missing_click(frames):
         "NEED_MOVE",
     )
     assert not actions(frames, Gesture.OPEN_PALM, 6)
+
+
+def test_synthetic_pipeline_to_trial_export(frames, monkeypatch, tmp_path):
+    import csv
+    import json
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    from core_evaluation import Summary
+
+    totals = Summary("klik", "PINCH_INDEX", clock=frames.engine.clock)
+    frames.arm()
+    for _ in range(6):
+        totals.observe(frames.frame(Gesture.POINTING))
+    totals.observe(frames.frame(Gesture.POINTING, 0.55))
+    totals.handle(ord("t"))
+    for _ in range(8):
+        totals.observe(frames.frame(Gesture.PINCH_INDEX))
+    for _ in range(7):
+        totals.observe(frames.frame())
+    totals.handle(ord("n"))
+    totals.handle(ord("t"))
+    totals.observe(frames.frame(count=0))
+    totals.handle(ord("n"))
+    path = totals.save("klik", True, tmp_path)
+    session = json.loads(path.read_text())
+    assert session["successful"] == 1 and session["failed"] == 1
+    assert session["actions_outside_trials"] == {"MOVE": 1}
+    assert session["actions"] == {"MOVE": 1, "LEFT_CLICK": 1}
+    with path.with_suffix(".csv").open(newline="") as f:
+        click, loss = list(csv.DictReader(f))
+    assert json.loads(click["actual_actions"]) == ["LEFT_CLICK"]
+    assert json.loads(click["mapping_frames"])["PINCH_HELD"] > 0
+    assert "PINCH_INDEX" in json.loads(click["actual_gesture"])
+    assert float(click["response_ms"]) >= 120
+    assert json.loads(loss["stop_reasons"]) == {"NO_HAND": 1}
+    assert loss["status"] != "PASS"

@@ -9,11 +9,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 
-from core_metrics import Metrics
+from core_metrics import Metrics, describe
 from core_prototype import MODEL, MODES, run
 from core_trials import TARGETS, Trial
 
 from klikangin.control.core import FrameReport
+from klikangin.vision.camera import CameraError
+from klikangin.vision.hand_tracker import TrackingError
 
 OUTPUT = Path(__file__).resolve().parents[1] / "artifacts/evaluation"
 
@@ -24,8 +26,8 @@ SCENARIOS = {
     "konflik": "Mode 1. Rapatkan ibu jari dengan dua jari bersamaan lalu buka. Harapan: nol klik dan seret.",
     "seret": "Mode 1. Gerakkan telunjuk, pinch telunjuk satu detik, geser dan buka. Harapan: satu awal dan akhir, nol klik.",
     "gulir": "Mode 1. Bentuk V, naik dan turun lalu diam. Periksa arah, tidak ada perpindahan kursor.",
-    "presentasi": "Mode 2. Sapukan telapak ke kanan, kepalkan sebentar, lalu sapu kiri. Harapan: maju dan mundur sekali.",
-    "media": "Mode 3. Sapu kanan, kiri, atas, bawah. Reset dengan kepalan di antara sapuan dan sesudah sapuan terakhir. Periksa satu perintah tiap sapuan.",
+    "presentasi": "Mode 2. Satu sapuan sesuai target per T. Sesudah N, kepalkan sebentar untuk reset dan buka telapak.",
+    "media": "Mode 3. Satu sapuan sesuai target per T. Sesudah N, kepalkan sebentar untuk reset dan buka telapak.",
     "putar": "Mode 3. Sesudah aktivasi, buka telapak, kepalkan satu detik, buka. Harapan: satu play/pause.",
     "hilang": "Mode 1. Saat seret aktif, sembunyikan tangan lalu kembalikan. Harapan: tombol lepas dan perlu aktivasi ulang.",
     "dua": "Mode 1. Saat aktif, tampilkan tangan kedua. Harapan: izin dicabut.",
@@ -59,7 +61,6 @@ class Summary(Metrics):
         self.clock = clock
         self.trial: Trial | None = None
         self.rows: list[dict] = []
-        self.controls: Counter[str] = Counter()
         self.outside: Counter[str] = Counter()
         self.error: str | None = None
 
@@ -73,7 +74,10 @@ class Summary(Metrics):
         elif key == ord("n") and self.trial:
             self.finish(True)
         elif key in (ord("e"), ord("r"), ord("p"), 32, *MODES):
-            self.controls["SPACE" if key == 32 else chr(key).upper()] += 1
+            control = "SPACE" if key == 32 else chr(key).upper()
+            self.controls[control] += 1
+            if self.trial:
+                self.trial.controls[control] += 1
 
     def status(self) -> str:
         label = (
@@ -81,6 +85,8 @@ class Summary(Metrics):
             if self.trial
             else f"T mulai #{len(self.rows) + 1}"
         )
+        if self.trial is None and self.rows:
+            label = f"{self.rows[-1]['status']} | {label}"
         return f"{self.scenario} | {self.goal.gesture} | {label}"
 
     def finish(self, complete: bool) -> None:
@@ -113,10 +119,16 @@ class Summary(Metrics):
             "normal_exit": finished,
             "error": self.error,
             **self.metrics(),
-            "controls": self.controls,
             "expected_gesture": self.goal.gesture,
             "expected_actions": self.goal.actions,
             "trials": len(self.rows),
+            "response_ms": describe(
+                [
+                    row["response_ms"]
+                    for row in self.rows
+                    if row["response_ms"] is not None
+                ]
+            ),
             "successful": counts["PASS"],
             "failed": len(self.rows) - counts["PASS"] - pending,
             "unscored": pending,
@@ -164,6 +176,7 @@ def main() -> None:
     if args.target and args.target not in targets:
         parser.error("Target yang tersedia: " + ", ".join(targets))
     summary = Summary(args.scenario, args.target)
+    print("Latihan lokal | Satu target per percobaan")
     print(SCENARIOS[args.scenario])
     print("Pilihan target:", ", ".join(targets))
     print("Target sesi:", summary.goal.gesture)
@@ -186,6 +199,14 @@ def main() -> None:
         finished = True
     except BaseException as error:
         summary.error = type(error).__name__
+        if isinstance(error, (CameraError, TrackingError)):
+            fault = (
+                "CAMERA_ERROR" if isinstance(error, CameraError) else "TRACKING_ERROR"
+            )
+            summary.stops[fault] += 1
+            if summary.trial:
+                summary.trial.stops[fault] += 1
+                summary.trial.failure = fault
         raise
     finally:
         if summary.frames or summary.error or summary.trial or summary.rows:

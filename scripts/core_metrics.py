@@ -26,6 +26,10 @@ class Metrics:
 
     def __init__(self) -> None:
         self.frames = 0
+        self.controls: Counter[str] = Counter()
+        self.stop_events: list[dict] = []
+        self.frame_ages: list[float] = []
+        self.action_times: dict[str, list[float]] = {}
         self.first: float | None = None
         self.last: float | None = None
         self.completed: float | None = None
@@ -59,6 +63,7 @@ class Metrics:
         capture = tracking.captured_at_ns / 1e9
         if self.first is None:
             self.first = capture
+        previous_capture = self.last
         if self.last is not None:
             if capture > self.last:
                 self.gaps.append(1000 * (capture - self.last))
@@ -71,6 +76,8 @@ class Metrics:
             self.inference.append(tracking.inference_ms)
         result = report.result
         state = result.safety.state
+        if report.completed_at is not None and report.completed_at >= capture:
+            self.frame_ages.append((report.completed_at - capture) * 1000)
         self.mapping[report.mapping_status] += 1
         self.modes[report.mode.value] += 1
         self.states[state.value] += 1
@@ -100,6 +107,24 @@ class Metrics:
             self.previous_track = None
         if report.stop_reason and report.stop_reason != self.previous_stop:
             self.stops[report.stop_reason] += 1
+            self.stop_events.append(
+                {
+                    "frame": self.frames,
+                    "offset_ms": round((capture - self.first) * 1000, 3),
+                    "source": report.stop_reason,
+                    "state": state.value,
+                    "selection": status,
+                    "watchdog": result.watchdog.reason.value
+                    if result.watchdog.reason
+                    else None,
+                    "gap_ms": round(1000 * (capture - previous_capture), 3)
+                    if previous_capture is not None and capture > previous_capture
+                    else None,
+                    "inference_ms": round(tracking.inference_ms, 3)
+                    if isfinite(tracking.inference_ms)
+                    else None,
+                }
+            )
         self.previous_stop = report.stop_reason
         if state is SafetyState.EMERGENCY_STOP and changed:
             self.trips[report.stop_reason or "UNKNOWN"] += 1
@@ -111,7 +136,9 @@ class Metrics:
             if report.simulated:
                 self.actions[name] += 1
                 if report.completed_at is not None and report.completed_at >= capture:
-                    self.latencies.append(1000 * (report.completed_at - capture))
+                    latency = 1000 * (report.completed_at - capture)
+                    self.latencies.append(latency)
+                    self.action_times.setdefault(name, []).append(latency)
             else:
                 self.rejected += 1
 
@@ -129,6 +156,10 @@ class Metrics:
         timing = describe(self.inference)
         return {
             "frames": self.frames,
+            "controls": self.controls,
+            "capture_to_report_ms": describe(self.frame_ages),
+            "action_latency_ms": {k: describe(v) for k, v in self.action_times.items()},
+            "stop_events": self.stop_events,
             "duration_s": round(duration, 6),
             "average_fps": round((self.frames - 1) / interval, 3)
             if interval > 0 and not self.invalid_intervals
