@@ -293,3 +293,8 @@ Hasil lama terpisah pada 8.1. Belum tersedia pasangan JSON dan CSV baru dari pen
 ## 9.1 Model profil
 
 CalibrationProfile bersifat tetap dan membatasi kamera, tangan dominan, orientasi, wilayah aktif, layar utama serta waktu UTC. Profil membentuk konfigurasi selektor, pemetaan dan filter bawaan. Pengujian sintetis mencakup kontrak profil dan penolakan data salah. Verifikasi perangkat tertunda.
+
+
+## 9.2 Kalibrasi terpandu
+
+Setelah pemilihan tangan, setiap titik memerlukan POINTING stabil, minimal sembilan sampel dan 320 ms. Median lima titik menghasilkan area dengan margin lima persen. Jeda, perubahan identitas, ambiguitas atau kehilangan tangan membatalkan rangkaian. Penyimpanan membutuhkan simulasi lalu konfirmasi. Tes memakai landmark buatan tanpa kamera. Pemeriksaan kamera menilai geometri dan penempatan tangan, bukan kualitas cahaya perangkat.
