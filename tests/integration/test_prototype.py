@@ -113,6 +113,7 @@ def test_diagnostic_panel(monkeypatch):
 
     frame = np.full((240, 320, 3), 200, dtype=np.uint8)
     lines = ["Latihan", "Pelacakan", "Pose", "ARMED", "Terakhir MOVE " * 5]
+    prototype._text_row.cache_clear()
     renderer = Mock(wraps=prototype.cv2.putText)
     monkeypatch.setattr(prototype.cv2, "putText", renderer)
     image = prototype.draw_panel(frame, lines, SafetyState.ARMED)
@@ -123,6 +124,10 @@ def test_diagnostic_panel(monkeypatch):
     previous = 240
     for call, line in zip(renderer.call_args_list, lines, strict=True):
         _, label, (x, y), font, scale, color, thickness, _ = call.args
+        top = 240 + prototype.PADDING + lines.index(line) * prototype.ROW_HEIGHT
+        assert np.any(np.all(image[top : top + prototype.ROW_HEIGHT] == 255, axis=-1))
+        x += prototype.PADDING + 16
+        y += top
         (width, height), baseline = prototype.cv2.getTextSize(
             label, font, scale, thickness
         )
@@ -130,8 +135,36 @@ def test_diagnostic_panel(monkeypatch):
         assert y - height > previous and x + width < image.shape[1]
         previous = y + baseline
     assert previous < image.shape[0]
+    second = prototype.draw_panel(np.zeros_like(frame), lines, SafetyState.DISABLED)
+    assert renderer.call_count == len(lines)
+    assert prototype._text_row.cache_info().currsize <= 48
+    assert not np.any(second[:240, offset : offset + 320])
+    assert not np.array_equal(second[240:], image[240:])
     assert set(prototype.STATE_COLORS) == set(SafetyState)
     assert (
         prototype.STATE_COLORS[SafetyState.ARMED]
         != prototype.STATE_COLORS[SafetyState.EMERGENCY_STOP]
     )
+
+
+def test_uppercase_controls_and_locked_state():
+    engine = CoreEngine()
+    try:
+        assert prototype.handle_key(engine, ord("E"))
+        assert engine.pipeline.state is SafetyState.WAITING_FOR_HAND
+        assert prototype.handle_key(engine, 32)
+        assert prototype.handle_key(engine, ord("E"))
+        report = FrameReport(
+            TrackingResult(1, 0, (), 4.0),
+            engine.pipeline.emergency_stop(),
+            None,
+            False,
+            "SPACE",
+        )
+        assert "SPACE" in prototype.guidance(report)
+        assert engine.halted.is_set()
+        assert prototype.handle_key(engine, ord("R"))
+        assert engine.pipeline.state is SafetyState.DISABLED
+        assert not prototype.handle_key(engine, ord("Q"))
+    finally:
+        engine.pause()

@@ -268,3 +268,34 @@ def test_reject_only_drag_start(evaluation):
     summary.observe(replace(sample(1, "DRAG_START"), dragging=True))
     summary.handle(ord("n"))
     assert summary.rows[0]["status"] == "ACTION_MISMATCH"
+
+
+def test_explain_no_actions_without_activation(evaluation):
+    totals = evaluation.Summary("kursor", clock=lambda: 0.0)
+    totals.handle(ord("T"))
+    engine = CoreEngine()
+    try:
+        report = sample(1)
+        totals.observe(
+            replace(report, result=engine.pipeline.disable(), mapping_status="DISABLED")
+        )
+        engine.interrupt("HOTKEY_ERROR")
+        engine.emergency()
+        for i in range(2, 9):
+            totals.observe(
+                replace(
+                    sample(i),
+                    result=engine.pipeline.emergency_stop(),
+                    stop_reason="HOTKEY_ERROR",
+                    mapping_status="EMERGENCY_STOP",
+                )
+            )
+        totals.handle(ord("N"))
+        attempt = totals.rows[0]
+        assert attempt["status"] == "EMERGENCY_STOP"
+        assert attempt["emergency_reasons"] == {"HOTKEY_ERROR": 1}
+        assert attempt["mapping_frames"] == {"DISABLED": 1, "EMERGENCY_STOP": 7}
+        assert not attempt["activated"] and not attempt["actions"]
+        assert attempt["response_ms"] is None
+    finally:
+        engine.pause()

@@ -418,3 +418,22 @@ def test_measure_disarm_and_gap(frames):
     assert report.stop_reason == "FRAME_GAP"
     assert report.frame_gap_ms == pytest.approx(200)
     assert report.completed_at == frames.tick / 20
+
+
+def test_pointer_readiness_explains_missing_click(frames):
+    frames.arm()
+    actions(frames, Gesture.POINTING, 5)
+    assert frames.frame(Gesture.POINTING).mapping_status == "NEED_MOVE"
+    report = frames.frame(Gesture.POINTING, 0.56)
+    assert report.simulated and report.mapping_status == "CLICK_READY"
+    assert not actions(frames, Gesture.PINCH_INDEX, 6)
+    assert frames.frame(Gesture.PINCH_INDEX).mapping_status == "PINCH_HELD"
+    assert frames.frame().mapping_status == "WAIT_STABLE_RELEASE"
+    assert actions(frames, Gesture.OPEN_PALM, 6) == [ActionType.LEFT_CLICK]
+    assert frames.frame().mapping_status == "POINT_FIRST"
+    assert not actions(frames, Gesture.PINCH_INDEX, 7)
+    assert frames.frame(Gesture.PINCH_INDEX).mapping_status in (
+        "PINCH_BLOCKED",
+        "NEED_MOVE",
+    )
+    assert not actions(frames, Gesture.OPEN_PALM, 6)

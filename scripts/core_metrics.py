@@ -51,6 +51,8 @@ class Metrics:
         self.is_armed = False
         self.activations = 0
         self.permitted = 0
+        self.mapping: Counter[str] = Counter()
+        self.trips_by_watchdog: Counter[str] = Counter()
 
     def observe(self, report: FrameReport) -> None:
         tracking = report.tracking
@@ -69,6 +71,7 @@ class Metrics:
             self.inference.append(tracking.inference_ms)
         result = report.result
         state = result.safety.state
+        self.mapping[report.mapping_status] += 1
         self.modes[report.mode.value] += 1
         self.states[state.value] += 1
         changed = not self.transitions or self.transitions[-1] != state.value
@@ -100,6 +103,8 @@ class Metrics:
         self.previous_stop = report.stop_reason
         if state is SafetyState.EMERGENCY_STOP and changed:
             self.trips[report.stop_reason or "UNKNOWN"] += 1
+            if result.watchdog.reason:
+                self.trips_by_watchdog[result.watchdog.reason.value] += 1
         if report.intent:
             name = report.intent.action.value
             self.intents[name] += 1
@@ -143,6 +148,8 @@ class Metrics:
             "tracking_losses": self.losses,
             "stop_reasons": self.stops,
             "emergency_reasons": self.trips,
+            "watchdog_reasons": self.trips_by_watchdog,
+            "mapping_frames": self.mapping,
             "mode_frames": self.modes,
             "raw_gestures": self.raw,
             "stable_gestures": self.stable,

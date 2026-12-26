@@ -29,6 +29,7 @@ class FrameReport:
     frame_gap_ms: float | None = None
     dragging: bool = False
     release_pending: bool = False
+    mapping_status: str = "UNAVAILABLE"
 
 
 class CoreEngine:
@@ -87,6 +88,33 @@ class CoreEngine:
         self.halted.clear()
         return self.pipeline.state is SafetyState.DISABLED
 
+    def _report(
+        self,
+        tracking: TrackingResult,
+        result: PipelineResult,
+        intent: ActionIntent | None,
+        sent: bool,
+        reason: str | None,
+        gap: float | None,
+    ) -> FrameReport:
+        completed = self.clock()
+        dispatcher = self.dispatcher
+        return FrameReport(
+            tracking,
+            result,
+            intent,
+            sent,
+            stop_reason=reason or self.stop_reason,
+            completed_at=completed,
+            mode=self.mapper.mode,
+            frame_gap_ms=gap * 1000 if gap is not None else None,
+            dragging=dispatcher.mouse.is_dragging,
+            release_pending=bool(
+                dispatcher.mouse.pending_release or dispatcher.keyboard.pending_release
+            ),
+            mapping_status=reason or self.mapper.pointer_status(result),
+        )
+
     def process(self, frame: CameraFrame, tracker: HandTracker) -> FrameReport:
         if self.halted.is_set():
             self.emergency()
@@ -135,21 +163,7 @@ class CoreEngine:
                         if result.selection_status.value != "ACTIVE"
                         else "SAFETY_DISARMED"
                     )
-                return FrameReport(
-                    tracking,
-                    result,
-                    None,
-                    False,
-                    reason,
-                    self.clock(),
-                    self.mapper.mode,
-                    gap * 1000 if gap is not None else None,
-                    self.dispatcher.mouse.is_dragging,
-                    bool(
-                        self.dispatcher.mouse.pending_release
-                        or self.dispatcher.keyboard.pending_release
-                    ),
-                )
+                return self._report(tracking, result, None, False, reason, gap)
             self._armed = result.safety.state is SafetyState.ARMED
             intent = self.mapper.update(now, result)
             sent = False
@@ -169,21 +183,7 @@ class CoreEngine:
             elif self.dispatcher.mouse.is_dragging and not self.mapper.dragging:
                 self.pause()
                 reason = "DRAG_ABORTED"
-            return FrameReport(
-                tracking,
-                result,
-                intent,
-                sent,
-                reason or self.stop_reason,
-                self.clock(),
-                self.mapper.mode,
-                gap * 1000 if gap is not None else None,
-                self.dispatcher.mouse.is_dragging,
-                bool(
-                    self.dispatcher.mouse.pending_release
-                    or self.dispatcher.keyboard.pending_release
-                ),
-            )
+            return self._report(tracking, result, intent, sent, reason, gap)
         except Exception:
             self.pause()
             raise

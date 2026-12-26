@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 from time import monotonic
 
@@ -44,13 +45,33 @@ PADDING = 16
 BACKGROUND = (28, 23, 20)
 
 
+@lru_cache(maxsize=48)
+def _text_row(line: str) -> NDArray[np.uint8]:
+    """Simpan hanya raster teks diagnostik. Area kamera selalu di luar cache."""
+    width = cv2.getTextSize(line, FONT, FONT_SCALE, 1)[0][0] + 3
+    row = np.full((ROW_HEIGHT, width, 3), BACKGROUND, dtype=np.uint8)
+    cv2.putText(
+        row,
+        line,
+        (0, ROW_HEIGHT // 2 + 6),
+        FONT,
+        FONT_SCALE,
+        (255, 255, 255),
+        1,
+        cv2.LINE_AA,
+    )
+    row.setflags(write=False)
+    return row
+
+
 def draw_panel(
     image: NDArray[np.uint8], lines: list[str], state: SafetyState
 ) -> NDArray[np.uint8]:
     """Letakkan teks di bawah video supaya tangan tetap terlihat seluruhnya."""
     height, width = image.shape[:2]
     left = PADDING + 16
-    longest = max(cv2.getTextSize(line, FONT, FONT_SCALE, 1)[0][0] for line in lines)
+    rows = [_text_row(line) for line in lines]
+    longest = max(row.shape[1] for row in rows)
     extra = max(640, longest + left + PADDING, width) - width
     panel_height = 2 * PADDING + ROW_HEIGHT * len(lines)
     canvas = cv2.copyMakeBorder(
@@ -62,22 +83,18 @@ def draw_panel(
         cv2.BORDER_CONSTANT,
         value=BACKGROUND,
     )
-    for index, line in enumerate(lines):
-        center = height + PADDING + index * ROW_HEIGHT + ROW_HEIGHT // 2
+    for index, row in enumerate(rows):
+        top = height + PADDING + index * ROW_HEIGHT
+        canvas[top : top + ROW_HEIGHT, left : left + row.shape[1]] = row
         if index == 3:
             cv2.circle(
-                canvas, (PADDING, center), 6, STATE_COLORS[state], -1, cv2.LINE_AA
+                canvas,
+                (PADDING, top + ROW_HEIGHT // 2),
+                6,
+                STATE_COLORS[state],
+                -1,
+                cv2.LINE_AA,
             )
-        cv2.putText(
-            canvas,
-            line,
-            (left, center + 6),
-            FONT,
-            FONT_SCALE,
-            (255, 255, 255),
-            1,
-            cv2.LINE_AA,
-        )
     return canvas
 
 
@@ -104,14 +121,57 @@ def diagnostics(
     ]
 
 
+def guidance(report: FrameReport) -> str:
+    """Tampilkan langkah berikutnya tanpa mengubah keputusan keselamatan."""
+    state = report.result.safety.state
+    if state == SafetyState.DISABLED and report.stop_reason:
+        return f"{report.stop_reason} | Periksa kondisi lalu E untuk aktivasi baru"
+    if state == SafetyState.DISABLED:
+        return "Fokus jendela ini | E mulai, lalu tunjukkan satu tangan"
+    if state == SafetyState.EMERGENCY_STOP:
+        return f"Darurat {report.stop_reason or 'terkunci'} | R reset, lalu E"
+    if state == SafetyState.WAITING_FOR_HAND:
+        return "Posisikan satu tangan di tengah, tunggu pelacakan aktif"
+    if state in (SafetyState.WAITING_FOR_ARM, SafetyState.ARMING):
+        return "Pertahankan kepalan sampai WAITING_FOR_RELEASE"
+    if state == SafetyState.WAITING_FOR_RELEASE:
+        return "Buka semua jari sekarang, tunggu ARMED"
+    return {
+        "POINT_FIRST": "Tunjuk lalu geser telunjuk untuk menentukan target",
+        "UNKNOWN_POSE": "Pisahkan jari dan tampilkan pose dengan jelas",
+        "STABILIZING": "Tahan satu pose hingga stabil",
+        "OUTSIDE_FRAME": "Geser ujung telunjuk kembali ke wilayah kamera",
+        "PINCH_PENDING": "Tahan satu pinch hingga stabil",
+        "NEED_MOVE": "Gerakkan telunjuk sampai muncul MOVE sebelum pinch",
+        "CLICK_READY": "Target siap | Pinch 350 ms lalu buka telapak",
+        "PINCH_HELD": "Buka telapak untuk klik | Tahan telunjuk untuk seret",
+        "WAIT_STABLE_RELEASE": "Pertahankan telapak terbuka hingga stabil",
+        "PINCH_BLOCKED": "Pinch diblokir | Pisahkan jari dan gerakkan telunjuk lagi",
+        "SESSION_NOT_READY": "Sesi belum siap | P jeda lalu E dan aktivasi ulang",
+    }.get(report.mapping_status, report.mapping_status)
+
+
+def normalize_key(key: int) -> int:
+    return key + 32 if ord("A") <= key <= ord("Z") else key
+
+
 def handle_key(engine: CoreEngine, key: int) -> bool:
+    key = normalize_key(key)
     if key in (27, ord("q")):
         return False
     if key in MODES:
         engine.pause()
         engine.mapper.set_mode(MODES[key])
     elif key == ord("e") and not engine.halted.is_set() and not engine.dispatcher.fault:
-        engine.enable(engine.mapper.mode)
+        try:
+            engine.enable(engine.mapper.mode)
+        except RuntimeError:
+            if not (
+                engine.halted.is_set()
+                or engine.dispatcher.fault
+                or engine.pipeline.state is SafetyState.EMERGENCY_STOP
+            ):
+                raise
     elif key == ord("p"):
         engine.pause()
     elif key == 32:
@@ -165,11 +225,10 @@ def run(
                     lines[5] = (
                         f"Darurat {report.stop_reason or 'terkunci'} | R reset, E aktifkan ulang"
                     )
-                elif report.result.safety.state is SafetyState.DISABLED:
-                    lines[2] = "Jeda | Tekan E, kepalkan tangan lalu buka telapak"
-                    if report.stop_reason:
-                        lines[2] = f"Jeda: {report.stop_reason} | E untuk mulai ulang"
-                elif report.stop_reason:
+                elif (
+                    report.stop_reason
+                    and report.result.safety.state is not SafetyState.DISABLED
+                ):
                     lines[5] = (
                         f"Terhenti: {report.stop_reason} | Periksa status sebelum E"
                     )
@@ -190,6 +249,7 @@ def run(
                     if engine.halted.is_set() or engine.dispatcher.fault
                     else report.result.safety.state
                 )
+                lines.append(guidance(report))
                 if status:
                     lines.append(status())
                 cv2.imshow(TITLE, draw_panel(image, lines, state))

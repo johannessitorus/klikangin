@@ -187,3 +187,18 @@ Pengenal memeriksa arah titik antara setelah kehilangan posisi, selama satu jend
 ### Verifikasi tertunda
 
 Ulangi sapuan lurus dan diagonal setelah tangan keluar bidang kamera. Tinjau kesalahan arah dan penolakan yang meningkat di perangkat lambat.
+
+
+## 8.5 Aktivasi, kursor dan biaya tampilan
+
+### Perubahan yang diuji
+
+Panel memberi petunjuk sesuai fase aktivasi, pose yang belum stabil, kebutuhan MOVE, pinch tertahan serta pembukaan telapak. mapping_frames mencatat jumlah frame per tahap. Ini menjelaskan kasus ketika izin sudah aktif tetapi kursor belum pernah bergerak. Tekan E dan R juga diterima sebagai huruf kapital. E tidak boleh melewati kunci darurat. Pengujian mencakup satu aktivasi penuh, target diam, gerakan, klik, percobaan ulang tanpa MOVE dan kegagalan pintasan dengan perangkat tiruan. Seluruh 654 tes lulus.
+
+### Pengukuran sintetis
+
+Dengan gambar kosong 640 x 480 dan delapan baris diagnostik tetap, lima pengulangan masing-masing 300 pemanggilan setelah pemanasan memberi median waktu render panel 1,095 ms sebelum dan 0,634 ms sesudah perubahan pada lingkungan lokal. Cache dibatasi 48 raster teks tanpa citra kamera. Tes membuktikan teks berulang tidak dirender lagi dan citra kamera selalu diperbarui.
+
+### Verifikasi tertunda
+
+Manfaat cache bergantung pada jumlah baris yang berubah. Ukur FPS, waktu inferensi dan latensi selama gerakan nyata secara terpisah. Uji aktivasi saat fokus aplikasi berpindah serta pelepasan pada pinch yang berdekatan.

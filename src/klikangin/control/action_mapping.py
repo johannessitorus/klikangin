@@ -165,6 +165,35 @@ class GestureActionMapper:
     def dragging(self) -> bool:
         return self._drag_origin is not None
 
+    def pointer_status(self, result: PipelineResult) -> str:
+        """Alasan pemetaan untuk tampilan. Tidak memulai atau mengubah aksi."""
+        if result.safety.state is not SafetyState.ARMED:
+            return result.safety.state.value
+        if self._track_id is None:
+            return "SESSION_NOT_READY"
+        if self.mode is not ControlMode.POINTER:
+            return "PRESENTATION" if self.mode is ControlMode.PRESENTATION else "MEDIA"
+        if self.dragging:
+            return "DRAGGING"
+        if self._finger:
+            if self._released_at is not None:
+                return "WAIT_STABLE_RELEASE"
+            return "PINCH_HELD" if self._pressed_at is not None else "PINCH_PENDING"
+        pose = result.raw_gesture
+        if pose in CLICKS:
+            return "PINCH_BLOCKED" if self._target else "NEED_MOVE"
+        if pose is Gesture.UNKNOWN:
+            return "UNKNOWN_POSE"
+        if pose is not result.stable_gesture:
+            return "STABILIZING"
+        if pose is Gesture.POINTING:
+            if self._smooth.position is None:
+                return "OUTSIDE_FRAME"
+            return "CLICK_READY" if self._ready else "NEED_MOVE"
+        if pose is Gesture.PEACE:
+            return "SCROLL_POSE"
+        return "POINT_FIRST"
+
     def update(self, timestamp: float, result: PipelineResult) -> ActionIntent | None:
         """Pembatalan hanya memerintahkan pelepasan tombol milik sesi."""
         dragging = self.dragging
