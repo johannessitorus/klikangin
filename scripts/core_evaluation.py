@@ -2,13 +2,11 @@
 
 import argparse
 import json
-from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
+from core_metrics import Metrics
 from core_prototype import MODEL, run
-
-from klikangin.control.core import FrameReport
 
 OUTPUT = Path(__file__).resolve().parents[1] / "artifacts/evaluation"
 
@@ -30,24 +28,7 @@ SCENARIOS = {
 }
 
 
-class Summary:
-    def __init__(self) -> None:
-        self.frames = 0
-        self.total_ms = 0.0
-        self.actions: Counter[str] = Counter()
-        self.states: Counter[str] = Counter()
-        self.rejected = 0
-
-    def observe(self, report: FrameReport) -> None:
-        self.frames += 1
-        self.total_ms += report.tracking.inference_ms
-        self.states[report.result.safety.state.value] += 1
-        if report.intent:
-            if report.simulated:
-                self.actions[report.intent.action.value] += 1
-            else:
-                self.rejected += 1
-
+class Summary(Metrics):
     def save(self, scenario: str, finished: bool, directory: Path) -> Path:
         if scenario not in SCENARIOS:
             raise ValueError("Skenario tidak dikenal")
@@ -58,13 +39,7 @@ class Summary:
             "scenario": scenario,
             "practice": True,
             "normal_exit": finished,
-            "frames": self.frames,
-            "mean_inference_ms": round(self.total_ms / self.frames, 3)
-            if self.frames
-            else None,
-            "actions": self.actions,
-            "rejected": self.rejected,
-            "safety_frames": self.states,
+            **self.metrics(),
             "manual_verdict": None,
         }
         with path.open("x", encoding="utf-8") as file:

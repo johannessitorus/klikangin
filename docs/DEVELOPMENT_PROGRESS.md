@@ -146,3 +146,14 @@ FrameReport membawa sumber stop, mode, waktu penyelesaian dan sela tangkap. Peng
 ### Verifikasi manual tertunda
 
 Pemicu sesi lama tidak dapat disimpulkan secara retrospektif. Pada sesi baru periksa status registrasi, sumber darurat, status aktivasi dan seleksi tangan sebelum menyimpulkan masalah gesture. Ambang watchdog 300 ms dan jeda 150 ms tetap berlaku.
+
+
+## 8.2 Metrik sesi
+
+### Pengujian otomatis
+
+640 tes lulus. Jam sintetis mencakup interval duplikat, sesi satu frame, p95 peringkat terdekat serta beberapa frame dalam satu penghentian. Jendela sesi memakai waktu tangkap monotonik pertama hingga laporan terakhir selesai. FPS dihitung dari jumlah interval dibagi rentang waktu tangkap. Nilai tanpa interval valid adalah null. Statistik inferensi mengukur pemanggilan model. Capture-to-action mengukur waktu sejak pengambilan frame pemicu hingga simulasi selesai. Semua latensi menggunakan milidetik.
+
+### Observasi dan verifikasi perangkat
+
+Status mentah, stabil, seleksi, mode, izin, jalur aktivasi dan penyebab penghentian dilaporkan terpisah. Seleksi kosong saat controller dinonaktifkan tidak dihitung sebagai kehilangan tangan. Angka ini belum diukur pada kamera pengguna dengan versi baru.
