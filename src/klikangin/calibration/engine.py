@@ -274,6 +274,13 @@ class GuidedCalibration:
         self._cursor = PracticeCursor(self.candidate)
         self.phase = Step.SIMULATE
 
+    def tune(self, *, sensitivity: float, smoothing: float) -> None:
+        if self.phase is not Step.SIMULATE or self._cursor is None:
+            raise RuntimeError("Pengaturan memerlukan simulasi.")
+        self._cursor.configure(sensitivity=sensitivity, smoothing=smoothing)
+        self.candidate = self._cursor.profile
+        self.position = None
+
     def confirm(self) -> CalibrationProfile:
         if (
             self.phase is not Step.SIMULATE

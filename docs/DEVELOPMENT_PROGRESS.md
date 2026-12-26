@@ -298,3 +298,8 @@ CalibrationProfile bersifat tetap dan membatasi kamera, tangan dominan, orientas
 ## 9.2 Kalibrasi terpandu
 
 Setelah pemilihan tangan, setiap titik memerlukan POINTING stabil, minimal sembilan sampel dan 320 ms. Median lima titik menghasilkan area dengan margin lima persen. Jeda, perubahan identitas, ambiguitas atau kehilangan tangan membatalkan rangkaian. Penyimpanan membutuhkan simulasi lalu konfirmasi. Tes memakai landmark buatan tanpa kamera. Pemeriksaan kamera menilai geometri dan penempatan tangan, bukan kualitas cahaya perangkat.
+
+
+## 9.3 Sensitivitas dan penghalusan
+
+Kurva sensitivitas 0,5 sampai 2,0 mempertahankan titik tengah dan tepi. Konstanta waktu 20 sampai 200 ms memakai batas kecepatan, zona diam dan jeda filter lama. Rotasi diterapkan sebelum pencerminan. Filter menghapus riwayat saat konfigurasi berubah atau posisi tidak sah. Uji sintetis mencakup empat orientasi, dua kondisi mirror dan konfigurasi batas. Verifikasi manual tertunda.
