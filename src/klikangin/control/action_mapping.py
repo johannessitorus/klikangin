@@ -118,6 +118,7 @@ class GestureActionMapper:
         self._unlock_since: float | None = None
         self._swipe_locked = False
         self._media_ready = False
+        self._last_move_at: float | None = None
         self._ready = False
         self._target: CursorPosition | None = None
         self._finger: Gesture | None = None
@@ -342,6 +343,12 @@ class GestureActionMapper:
         pose = result.raw_gesture
         if self.dragging:
             return self._drag(timestamp, result)
+        # Gerakan terakhir memiliki batas waktu tetap. Frame diam tidak menyegarkan izin.
+        if self._ready and (
+            self._last_move_at is None
+            or timestamp - self._last_move_at > self.MAX_FRAME_GAP
+        ):
+            self._ready = False
         click = self._click(timestamp, result)
         if self._finger or click:
             self._smooth.reset()
@@ -360,6 +367,7 @@ class GestureActionMapper:
             previous = self._smooth.position
             target = self._smooth.update(timestamp, self._cursor.map(result.index_tip))
             if previous and target and target != previous:
+                self._last_move_at = timestamp
                 self._ready = True
                 self._target = target
                 return ActionIntent(
@@ -369,6 +377,8 @@ class GestureActionMapper:
                     result.safety.track_id,
                     target,
                 )
+            if not target or not previous or target != self._target:
+                self._cancel()
             return None
         self._smooth.reset()
         if safe and pose is Gesture.PEACE:
@@ -400,6 +410,18 @@ class GestureActionMapper:
             or r.pinch_event is PinchEvent.CANCELLED
         ):
             self._cancel()
+            return None
+        if (
+            self._ready
+            and pose is Gesture.POINTING
+            and r.stable_gesture is pose
+            and r.safety.can_start_action
+            and not r.pinch_pressed
+            and r.pinch_event is PinchEvent.NONE
+            and min(distances) >= 0.35
+        ):
+            # Pose menunjuk aman yang masih mengarah ke target hasil MOVE.
+            # _pointer memeriksa koordinat setelah filter diperbarui.
             return None
         # Zona histeresis menahan kandidat tanpa mengizinkan perintah baru.
         if self._finger and self._pressed_at is not None and self._released_at is None:

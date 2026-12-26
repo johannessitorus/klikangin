@@ -593,3 +593,69 @@ def test_swipe_reset_fist_is_silent():
             is None
         )
     assert mapper.update(1.0, make_result(1.0)) is None
+
+
+@pytest.mark.parametrize(
+    "finger,expected",
+    [
+        (Gesture.PINCH_INDEX, ActionType.LEFT_CLICK),
+        (Gesture.PINCH_MIDDLE, ActionType.RIGHT_CLICK),
+        (Gesture.PINCH_RING, ActionType.DOUBLE_CLICK),
+    ],
+)
+def test_short_pause_over_confirmed_target(finger, expected):
+    mapper, anchor = pointed()
+    x = 0.5 + (0.5 - anchor.x) * 0.7
+    for now in (0.18, 0.21, 0.24):
+        assert pointer_frame(mapper, now, Gesture.POINTING, x) is None
+    for now in (0.26, 0.31, 0.36, 0.41):
+        assert pointer_frame(mapper, now, finger) is None
+    released = pointer_frame(mapper, 0.46, Gesture.OPEN_PALM)
+    assert released and released.action is expected and released.target == anchor
+    assert pointer_frame(mapper, 0.5, Gesture.OPEN_PALM) is None
+
+
+@pytest.mark.parametrize(
+    "pose", [Gesture.UNKNOWN, Gesture.FIST, Gesture.PEACE, Gesture.OPEN_PALM]
+)
+def test_interrupted_target_is_not_reused(pose):
+    mapper, anchor = pointed()
+    x = 0.5 + (0.5 - anchor.x) * 0.7
+    assert pointer_frame(mapper, 0.18, pose, x) is None
+    for now in (0.21, 0.26, 0.31, 0.36):
+        assert pointer_frame(mapper, now, Gesture.PINCH_INDEX) is None
+    assert pointer_frame(mapper, 0.41, Gesture.OPEN_PALM) is None
+
+
+def test_stationary_pointing_never_extends_target_lifetime():
+    mapper, anchor = pointed()
+    x = 0.5 + (0.5 - anchor.x) * 0.7
+    for now in (0.20, 0.25, 0.29, 0.34, 0.39):
+        assert pointer_frame(mapper, now, Gesture.POINTING, x) is None
+    for now in (0.41, 0.46, 0.51, 0.56):
+        assert pointer_frame(mapper, now, Gesture.PINCH_INDEX) is None
+    assert pointer_frame(mapper, 0.61, Gesture.OPEN_PALM) is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"index_tip": None},
+        {"pinch_distances": (0.31, 0.8, 0.8, 0.8)},
+        {"pinch_distances": (0.8, 0.15, 0.15, 0.8)},
+        {"pinch_distances": None},
+        {"stable_gesture": Gesture.UNKNOWN},
+        {"pinch_pressed": True},
+    ],
+)
+def test_untrusted_pause_clears_click_readiness(changes):
+    mapper, anchor = pointed()
+    frame = replace(
+        make_result(0.18, pose=Gesture.POINTING),
+        index_tip=(0.5 + (0.5 - anchor.x) * 0.7, 0.5),
+        pinch_distances=(0.8,) * 4,
+    )
+    assert mapper.update(0.18, replace(frame, **changes)) is None
+    for now in (0.21, 0.26, 0.31, 0.36):
+        assert pointer_frame(mapper, now, Gesture.PINCH_INDEX) is None
+    assert pointer_frame(mapper, 0.41, Gesture.OPEN_PALM) is None

@@ -44,7 +44,6 @@ Jalankan python scripts/core_prototype.py dari .venv. E mengaktifkan pengenalan 
 
 Uji frame sintetis menemukan kepalan reset yang ikut memicu play/pause dan pelepasan seret yang selalu dianggap batal selama stabilisasi. Pengunci swipe kini menunggu kepalan stabil, dan transisi pelepasan eksplisit hanya bisa mengangkat tombol seret. Frame terlambat memutus sesi. Skenario mencakup landmark sintetis tanpa penggantian ekstraksi, konflik pose, mode, kegagalan pengiriman dan pemulihan. 631 tes lulus.
 
-
 ## 7.6 Evaluasi dan dokumentasi
 
 Skrip core_evaluation.py menyediakan 14 skenario, keluaran JSON lokal, dan tes penutupan pratinjau dengan perangkat tiruan. Hasil otomatis lokal tersedia di `artifacts/evaluation/automated.json`. Berkas hasil diabaikan Git.
@@ -85,9 +84,11 @@ Gunakan PowerShell di direktori proyek, lingkungan Python 3.13 yang sudah dipasa
 
 Gerakkan kursor hingga ada MOVE sebelum setiap percobaan klik atau seret. Durasi klik dihitung sejak pinch stabil hingga awal pelepasan, minimal 120 ms dan kurang dari 550 ms. Pertahankan jarak jari lain. Gunakan kepalan singkat yang stabil untuk membuka pengunci setelah swipe, kemudian buka telapak. Kepalan pertama itu khusus reset. Gunakan kepalan terpisah untuk putar atau jeda. Gesture UNKNOWN hanya boleh memicu penghentian atau menunggu konfirmasi.
 
-### Protokol evaluasi manual
+### Protokol evaluasi manual tahap 7
 
-Pilih satu skenario per proses. Baca instruksi terminal sebelum mengaktifkan latihan. Jalankan sepuluh percobaan per gesture dan catat jumlah aksi yang diinginkan, aksi salah, aksi ganda serta percobaan tanpa respons. Bandingkan dengan aksi simulasi di layar dan berkas JSON. Satu gerakan kontinu dapat menghasilkan beberapa MOVE, SCROLL atau DRAG_MOVE.
+Untuk format terbaru gunakan [panduan tahap 8](#88-panduan-evaluasi-ulang).
+
+Pilih satu skenario dan satu target per proses. Baca instruksi terminal sebelum mengaktifkan latihan. Jalankan sepuluh percobaan per gesture dan catat jumlah aksi yang diinginkan, aksi salah, aksi ganda serta percobaan tanpa respons. Bandingkan dengan aksi simulasi di layar dan berkas JSON. Satu gerakan kontinu dapat menghasilkan beberapa MOVE, SCROLL atau DRAG_MOVE.
 
 | Kelompok | Argumen skenario | Pemeriksaan manual |
 | --- | --- | --- |
@@ -97,7 +98,7 @@ Pilih satu skenario per proses. Baca instruksi terminal sebelum mengaktifkan lat
 | Kehilangan izin | hilang, dua, mode | Tidak ada gerak lanjutan, tombol dilepas dan perlu aktivasi ulang |
 | Darurat | darurat, kamera | Ulangi dengan fokus berpindah dan jendela diminimalkan, periksa status dan tutup perangkat |
 
-Skrip menyimpan agregat waktu inferensi, status keamanan, hitungan aksi simulasi dan penolakan ke `artifacts/evaluation/` bila frame tersedia. Hasil keluar normal berbeda dari penilaian keberhasilan. Setelah meninjau percobaan, isi `manual_verdict` dengan `lulus` atau `gagal` secara lokal. Nilai awal null menandakan belum dinilai. Simpan catatan tanpa nama, wajah atau gambar. Bandingkan pencahayaan terang dan redup, tangan kiri dan kanan, serta jarak dekat dan jauh. Jika muncul aksi berbahaya, hentikan sesi dan catat urutan gerakan.
+Skrip menyimpan agregat waktu inferensi, status keamanan, hitungan aksi simulasi dan penolakan ke `artifacts/evaluation/` bila frame tersedia. Hasil keluar normal berbeda dari penilaian keberhasilan. Setelah meninjau percobaan secara manual, isi `manual_verdict` dengan `lulus` atau `gagal` secara lokal. Nilai awal null menandakan belum dinilai. Simpan catatan tanpa nama, wajah atau gambar. Bandingkan pencahayaan terang dan redup, tangan kiri dan kanan, serta jarak dekat dan jauh. Jika muncul aksi berbahaya, hentikan sesi dan catat urutan gerakan.
 
 Uji juga benturan registrasi, penghentian inferensi selama seret, tutup jendela saat aktif, kegagalan membuka model, pencabutan kamera, pemulihan dan restart. Pastikan tidak ada aktivasi otomatis dan tidak ada mouse atau keyboard sungguhan yang bergerak dari latihan. Verifikasi tombol fisik dan pengiriman asli memerlukan pengujian terkontrol terpisah sesudah pintasan darurat lolos pengujian Windows.
 
@@ -114,15 +115,14 @@ Uji juga benturan registrasi, penghentian inferensi selama seret, tutup jendela 
 git status
 ```
 
-### Keterbatasan dan tahap 8
+### Keterbatasan yang dicatat pada akhir tahap 7
 
 - Backend latihan merekam ukuran paket. Keberhasilan simulasi hanya membuktikan alur internal. Efek pada aplikasi tujuan, konflik tombol fisik, waktu henti Windows dan pengiriman parsial perangkat belum diuji.
 - Pratinjau mengikuti loop kamera. Saat pembacaan tersendat, pembaruan layar dapat tertunda meskipun watchdog berjalan sendiri. Tombol jeda lokal memerlukan fokus jendela.
 - Ambang jarak, stabilisasi, batas jeda 150 ms dan timeout watchdog 300 ms memerlukan kalibrasi pada perangkat sasaran. Belum ada pengukuran akurasi, FPS atau latensi webcam nyata.
 - Prioritas tahap 8 adalah memvalidasi jalur darurat, mengukur kesalahan aktivasi dan latensi, lalu merancang antarmuka latihan PySide6/QML berdasarkan hasil tersebut.
 
-
-# Tahap 8 ? Evaluasi mesin latihan
+# Tahap 8 - Evaluasi mesin latihan
 
 ## 8.1 Diagnosis sebelum instrumentasi
 
@@ -137,7 +137,7 @@ Inventaris awal mencakup tujuh sesi JSON latihan, satu ringkasan otomatis dan 17
 
 Pada kedua sesi izin aksi tidak pernah aktif. Mapper memerlukan ARMED dan frame aktivasi netral. Nol penolakan tidak membuktikan bahwa gesture dikenali. JSON versi awal tidak merekam tombol, alasan stop, waktu frame, pose atau batas percobaan. Jumlah frame darurat tidak menunjukkan jumlah kejadian. Label sesi darurat juga tidak membuktikan bahwa hotkey fisik bekerja.
 
-Dua CSV safety_frames terpisah memuat 12.749 frame kamera. Ada 281 baris MANUAL_STOP dan 247 FRAME_TIMEOUT di rangkaian yang juga mencakup EMERGENCY dan FREEZE. Satu jeda mencapai 681,037 ms. Inferensi rata-rata 20,823 ms, p95 23,220 ms dan maksimum 36,752 ms. Alasan tersebut tidak bisa dikaitkan ke sesi JSON kursor atau klik. Dari 140 baris gesture statis, enam berbeda dengan label harapan. Konflik mencakup satu POINTING, dua FIST dan tiga PEACE. Semua perbedaan ini ada di berkas 111237. Lima CSV dinamis mencakup 115 baris dengan 12 SWIPE_DOWN yang menghasilkan NO_SWIPE.
+Dua CSV safety_frames terpisah memuat 12.749 frame kamera. Ada 281 baris MANUAL_STOP dan 247 FRAME_TIMEOUT di rangkaian yang juga mencakup EMERGENCY dan FREEZE. Satu jeda mencapai 681,037 ms. Inferensi rata-rata 20,823 ms, p95 23,220 ms dan maksimum 36,752 ms. Alasan tersebut tidak bisa dikaitkan ke sesi JSON kursor atau klik. Dari 140 baris gesture statis, enam berbeda dengan label harapan. Konflik mencakup satu POINTING, dua FIST dan tiga PEACE. Semua perbedaan ini ada di berkas statis pertama yang berisi sampel. Lima CSV dinamis mencakup 115 baris dengan 12 SWIPE_DOWN yang menghasilkan NO_SWIPE.
 
 ### Pengujian otomatis
 
@@ -146,7 +146,6 @@ FrameReport membawa sumber stop, mode, waktu penyelesaian dan sela tangkap. Peng
 ### Verifikasi manual tertunda
 
 Pemicu sesi lama tidak dapat disimpulkan secara retrospektif. Pada sesi baru periksa status registrasi, sumber darurat, status aktivasi dan seleksi tangan sebelum menyimpulkan masalah gesture. Ambang watchdog 300 ms dan jeda 150 ms tetap berlaku.
-
 
 ## 8.2 Metrik sesi
 
@@ -157,7 +156,6 @@ Pemicu sesi lama tidak dapat disimpulkan secara retrospektif. Pada sesi baru per
 ### Observasi dan verifikasi perangkat
 
 Status mentah, stabil, seleksi, mode, izin, jalur aktivasi dan penyebab penghentian dilaporkan terpisah. Seleksi kosong saat controller dinonaktifkan tidak dihitung sebagai kehilangan tangan. Angka ini belum diukur pada kamera pengguna dengan versi baru.
-
 
 ## 8.3 Percobaan bertanda dan berkas hasil
 
@@ -170,7 +168,6 @@ Satu proses memilih satu target sebelum gerakan. T memulai percobaan, N menutupn
 ### Verifikasi manual tertunda
 
 Status PASS mengukur kontrak simulasi yang teramati. Jalur fisik, ketepatan arah, konflik jari dan penutupan perangkat memerlukan pengamatan. Percobaan tanpa bukti aktivasi tidak mendapat nilai lulus untuk klik atau kursor.
-
 
 ## 8.4 Konflik lintasan setelah tangan hilang
 
@@ -188,7 +185,6 @@ Pengenal memeriksa arah titik antara setelah kehilangan posisi, selama satu jend
 
 Ulangi sapuan lurus dan diagonal setelah tangan keluar bidang kamera. Tinjau kesalahan arah dan penolakan yang meningkat di perangkat lambat.
 
-
 ## 8.5 Aktivasi, kursor dan biaya tampilan
 
 ### Perubahan yang diuji
@@ -203,7 +199,6 @@ Dengan gambar kosong 640 x 480 dan delapan baris diagnostik tetap, lima pengulan
 
 Manfaat cache bergantung pada jumlah baris yang berubah. Ukur FPS, waktu inferensi dan latensi selama gerakan nyata secara terpisah. Uji aktivasi saat fokus aplikasi berpindah serta pelepasan pada pinch yang berdekatan.
 
-
 ## 8.6 Regresi lintas modul dan kualitas hasil
 
 ### Bukti otomatis
@@ -215,3 +210,81 @@ Sumber pintasan global hanya bisa memenuhi pemicu darurat jika seret masih aktif
 ### Pengamatan pengguna dan uji manual
 
 Belum ada pengamatan pengguna baru setelah instrumentasi. Data perangkat terdahulu dibahas pada bagian 8.1 dan 8.4. Uji cabut kamera dan pintasan lintas fokus membutuhkan perangkat nyata. Tidak ada kesimpulan tentang waktu pengiriman input Windows fisik.
+
+
+## 8.7 Konflik antara kursor diam dan pinch
+
+### Bukti otomatis
+
+Pada percobaan sintetis, gerak MOVE diikuti tiga frame menunjuk diam dan satu pinch sah. Ketiga jenis klik gagal sebelum perbaikan. Setiap sampel diam menghapus kesiapan meskipun pose dan target filter tetap sama. Ini merupakan temuan terpisah dari sesi lama yang belum mencapai ARMED.
+
+Mapper mempertahankan target selama pose menunjuk tetap stabil, izin sah, semua jarak jari minimal 0,35 dan posisi filter sama. Pinch harus mulai dalam 150 ms sejak MOVE terakhir. Sampel diam tidak memperpanjang batas. Pose lain, jari konflik, titik tidak valid atau kehilangan izin tetap membatalkan kandidat. Uji ulang ketiga klik berhasil dan pengujian negatif target kedaluwarsa, izin hilang serta pose asing tetap menolak klik. Safety controller dan ambang pinch tetap. 675 tes lulus.
+
+### Verifikasi pengguna tertunda
+
+Jeda telunjuk sebelum pinch dan potensi klik salah perlu diukur dengan kamera. Jangan menafsirkan konflik yang direproduksi ini sebagai pemicu darurat pada pengujian lama.
+
+## 8.8 Panduan evaluasi ulang
+
+### Status implementasi dan pengujian otomatis
+
+Versi 2 tersedia untuk mode latihan lokal. Input Windows asli tetap terkunci. Baseline sebelum tahap 8 berjumlah 635 tes. Pengujian akhir mencakup 675 tes lulus, Ruff lint dan format serta pip check. Seluruh pengamatan otomatis memakai simulasi, data lokal terdahulu atau perangkat tiruan. Laporan JSON sesi lama tidak diisi ulang menggunakan nilai perkiraan.
+
+### Protokol untuk pengguna
+
+Gunakan jendela PowerShell di root proyek dengan lingkungan virtual yang sudah dipasang. Jalankan satu perintah, selesaikan sesi dengan Q, lalu lanjut ke target berikutnya. Beri fokus ke jendela video saat memakai tombol lokal.
+
+```powershell
+.venv\Scripts\python.exe scripts\core_evaluation.py --help
+.venv\Scripts\python.exe scripts\core_evaluation.py kursor
+.venv\Scripts\python.exe scripts\core_evaluation.py klik --target PINCH_INDEX
+.venv\Scripts\python.exe scripts\core_evaluation.py klik --target PINCH_MIDDLE
+.venv\Scripts\python.exe scripts\core_evaluation.py klik --target PINCH_RING
+```
+
+1. Pastikan panel latihan terlihat. Bila muncul EMERGENCY_STOP, catat sumber dan lakukan pemeriksaan sebelum menekan R. Reset memulihkan kondisi nonaktif. Tekan E secara terpisah sesudah reset. Kegagalan registrasi pintasan mengizinkan pengujian pengenalan lokal setelah pemulihan eksplisit. Tandai pengujian darurat global belum berhasil bila registrasi gagal.
+2. Pilih mode 1 untuk kursor atau klik, 2 untuk presentasi, 3 untuk media. Tekan E sekali. Tunggu sistem melihat satu tangan. Kepalkan sampai WAITING_FOR_RELEASE, lalu buka telapak sampai ARMED. Pertahankan telapak terbuka sejenak. Untuk menguji diam, biarkan DISABLED tanpa menekan E dan tampilkan gerakan tangan selama 30 detik.
+3. Untuk kursor, tekan T sebelum menunjuk. Tahan sampai stabil, lalu geser telunjuk. Periksa indikator target dan MOVE. Tekan N setelah gerakan selesai. Periksa arah, deviasi dan loncatan secara manual.
+4. Untuk klik, tunjuk dan gerakkan telunjuk sampai MOVE serta CLICK_READY **sebelum T**. Tekan T saat berhenti pada sasaran. Mulai pinch dalam 150 ms sejak MOVE terakhir, tahan sekitar 350 ms lalu buka telapak hingga stabil. Gerakan tambahan di dalam jendela klik akan dihitung sebagai aksi di luar target. Bila fokus keyboard memperlambat transisi, gunakan tangan lain pada tombol T. Tunggu hasil simulasi dan tekan N. Gunakan gerakan penunjuk baru sebelum setiap percobaan berikutnya. Telunjuk, tengah dan manis berarti kiri, kanan dan ganda. Pinch telunjuk panjang memulai seret.
+5. Ulangi siklus T dan N sepuluh kali per target. Saat kehilangan tangan atau status tidak aktif, akhiri upaya dengan N agar kegagalannya tercatat. Mulai ulang izin secara sengaja sebelum T berikutnya. Bila laporan mencatat nol percobaan, periksa fokus jendela dan label nomor percobaan.
+6. Tekan Q setelah N. Lihat nama berkas yang tercetak di terminal. Perintah di bawah menampilkan ringkasan dan baris percobaan terbaru secara lokal.
+
+```powershell
+$laporan = Get-ChildItem artifacts\evaluation -Filter '*Z-*.json' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$sesi = Get-Content -Raw -LiteralPath $laporan.FullName | ConvertFrom-Json
+$sesi | Select-Object scenario,trials,successful,failed,unscored,average_fps,emergency_reasons
+Import-Csv (Join-Path $laporan.DirectoryName $sesi.trials_csv) | Format-Table trial,expected_gesture,actual_actions,status,response_ms
+```
+
+Untuk pilihan target lain, jalankan satu perintah dengan argumen skenario. Terminal menampilkan pilihan yang sah sebelum gerakan. Satu jendela T sampai N mengukur satu target. Pada pengujian swipe, lakukan reset dengan kepalan sesudah N sebelum gerakan berikutnya. Periksa adegan diam, dua tangan, kehilangan tracking, konflik pose dan cabut kamera dengan protokol pada bagian 7.6.
+
+### Membaca JSON dan CSV
+
+| Kolom | Interpretasi |
+| --- | --- |
+| successful, failed, unscored | Jumlah lulus, gagal dan belum dinilai. INCOMPLETE dan MANUAL_REVIEW dipisahkan. Tanpa T hanya ada header CSV dan statistik sesi. |
+| expected_gesture, actual_gesture | Tujuan yang dipilih sebelum tes dan urutan perubahan pose stabil serta event gerak yang teramati. Label kompleks seperti tahan pinch dievaluasi melalui urutan aksi. |
+| expected_actions, actual_actions, actions | Target, urutan aksi simulasi dan hitungan asli. Gerakan berkelanjutan berurutan digabung dalam urutan. Periksa hitungan untuk jumlah event. |
+| duplicates, false_activations | Kemunculan tambahan aksi diskret yang sama serta aksi terkirim yang tidak sesuai target. Satu aksi bisa memenuhi kedua kriteria. MOVE, SCROLL dan DRAG_MOVE adalah aliran kontinu. Klik ganda yang diminta adalah satu perintah. |
+| actions_outside_trials | Aksi di luar T sampai N, termasuk persiapan. Tinjau terpisah dari kesalahan dalam percobaan. |
+| activated, activation_path, permitted_frames | Pernah ARMED, transisi keputusan dan jumlah frame berizin. Bila percobaan dimulai sesudah aktivasi, riwayat sebelum T ada pada JSON sesi. |
+| controls, mode_frames, mapping_frames | Jumlah kontrol lokal terpilih, mode dan alasan pemetaan. E teramati berarti tombol diterima oleh jendela. Periksa aktivasi sesungguhnya secara terpisah. |
+| tracking_losses, selection_frames | Kejadian lepas setelah pelacakan aktif dan distribusi seleksi. NO_HAND sebelum aktivasi tidak sama dengan kehilangan target aktif. |
+| stop_events, emergency_reasons, watchdog_reasons | Nomor frame relatif, waktu, alasan sumber, status, jeda dan inferensi saat stop. Satu kondisi terkunci bisa menghasilkan banyak frame. Jika kamera gagal sebelum frame berikut, periksa error dan stop_reasons. |
+| average_fps, duration_s, window_s | Laju tangkap rata-rata dan rentang data pada sesi atau percobaan. window_s mencakup jendela tombol sejak T hingga N atau penghentian. |
+| inference_ms, frame_gap_ms, capture_to_report_ms | Minimum, rerata, p95 dan maksimum inferensi, selisih waktu tangkap dan umur frame ketika hasil simulasi tersedia. |
+| first_action_ms, response_ms | Waktu dari T ke aksi apa pun yang pertama serta ke aksi pertama yang diharapkan. Nilai kosong berarti tidak ada respons yang cocok. |
+| capture_to_action_ms, action_latency_ms | Waktu tangkap ke penyelesaian simulasi, digabung atau dipisah menurut jenis aksi. Tidak mengukur reaksi aplikasi Windows. |
+
+Sel terstruktur dalam CSV memakai JSON. Nilai null atau sel waktu kosong harus dikeluarkan dari perhitungan rerata. Nilai nol dapat menjadi hasil yang benar. Periksa kolom versi sebelum menggabungkan ringkasan lama. Tidak ada penyimpanan gambar, video, koordinat atau nama perangkat. Folder hasil diabaikan Git.
+
+### Cara memeriksa sesi tanpa aksi
+
+- Jika DISABLED terus muncul dan kontrol E kosong, fokuskan jendela pratinjau lalu tekan E. Jika E tercatat, periksa transisi sesudahnya, termasuk P atau perpindahan mode.
+- Jika EMERGENCY_STOP muncul, catat stop_events sebelum reset. HOTKEY_ERROR berarti jalur pintasan melaporkan galat. GLOBAL_HOTKEY dan SPACE membedakan pintasan global dan penghentian lokal. FRAME_TIMEOUT meminta pemeriksaan jeda frame, pembacaan perangkat serta pemrosesan. Periksa penyebab sumber sebelum menyimpulkan tombol tertentu ditekan.
+- Jika belum ARMED, periksa jumlah tangan, label mentah dan stabil saat mengepal serta membuka telapak. Jika izin sudah aktif, periksa NEED_MOVE, CLICK_READY, PINCH_HELD, WAIT_STABLE_RELEASE dan penolakan. Satu hasil ARMING saja belum memberikan izin.
+- Sesudah pemulihan, ulangi satu upaya bersih. Jangan menghapus upaya lama yang gagal. Jika pencabutan kamera memutus proses, laporan menyimpan status percobaan terputus bila proses sempat menjalankan blok pembersihan.
+
+### Hasil pengguna dan verifikasi manual tertunda
+
+Hasil lama terpisah pada 8.1. Belum tersedia pasangan JSON dan CSV baru dari pengguna. Perlu pengamatan pada perangkat nyata untuk waktu tangkap dan latensi, akurasi klik, arah gerak, konflik swipe setelah kehilangan tangan, hotkey lintas fokus, pemulihan kamera dan pencabutan izin. Latihan hanya mengirim paket simulasi. Hentikan pengujian jika status darurat tidak merespons. Pengaktifan input fisik memerlukan verifikasi tersendiri setelah pengujian keselamatan pada Windows.
