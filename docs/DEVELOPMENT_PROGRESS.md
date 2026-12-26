@@ -288,3 +288,8 @@ Sel terstruktur dalam CSV memakai JSON. Nilai null atau sel waktu kosong harus d
 ### Hasil pengguna dan verifikasi manual tertunda
 
 Hasil lama terpisah pada 8.1. Belum tersedia pasangan JSON dan CSV baru dari pengguna. Perlu pengamatan pada perangkat nyata untuk waktu tangkap dan latensi, akurasi klik, arah gerak, konflik swipe setelah kehilangan tangan, hotkey lintas fokus, pemulihan kamera dan pencabutan izin. Latihan hanya mengirim paket simulasi. Hentikan pengujian jika status darurat tidak merespons. Pengaktifan input fisik memerlukan verifikasi tersendiri setelah pengujian keselamatan pada Windows.
+
+
+## 9.1 Model profil
+
+CalibrationProfile bersifat tetap dan membatasi kamera, tangan dominan, orientasi, wilayah aktif, layar utama serta waktu UTC. Profil membentuk konfigurasi selektor, pemetaan dan filter bawaan. Pengujian sintetis mencakup kontrak profil dan penolakan data salah. Verifikasi perangkat tertunda.
